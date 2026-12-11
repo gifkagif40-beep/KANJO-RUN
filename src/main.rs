@@ -175,7 +175,8 @@ fn drive_car(
 
     let speed_factor = (motion.speed / 14.0).clamp(-1.0, 1.0);
     transform.rotate_y(steering * speed_factor * 1.35 * dt);
-    transform.translation += transform.forward() * motion.speed * dt;
+    let forward = transform.forward();
+    transform.translation += forward * motion.speed * dt;
 }
 
 fn follow_camera(
