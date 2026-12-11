@@ -1,100 +1,107 @@
 import re
 import sys
-import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
-SOURCE = "https://modsfire.com/69xFaDy018b73C0"
 OUTPUT = Path("honda-civic-ek9-turbo.zip")
+SOURCES = [
+    ("DLCfun mirror", "https://dlcfun.com/pt/assetto-corsa/honda-civic-ek9-turbo-mod"),
+    ("ModsFire", "https://modsfire.com/69xFaDy018b73C0"),
+]
 
 
-def visible_download_controls(page):
-    found = []
-    for element in page.locator("a, button").all():
+def valid_zip(path):
+    return path.exists() and path.stat().st_size > 1_000_000 and path.read_bytes()[:2] == b"PK"
+
+
+def attempt_direct_links(page):
+    # Some mirrors expose a direct archive href in their HTML. Request it
+    # using the browser context so cookies and normal referrers are retained.
+    for frame in page.frames:
         try:
-            label = " ".join((element.inner_text(timeout=1000) or "").split())
-            href = element.get_attribute("href") or ""
-            download = element.get_attribute("download") or ""
-            if re.search(r"download|generate", label + " " + href + " " + download, re.I):
-                found.append((element, label, href, download))
+            anchors = frame.locator("a[href]").all()
         except Exception:
             continue
-    return found
+        for anchor in anchors:
+            try:
+                href = anchor.get_attribute("href") or ""
+                label = " ".join((anchor.inner_text(timeout=800) or "").split())
+                if not re.search(r"\.zip(?:$|[?#])", href, re.I):
+                    continue
+                print("Direct archive candidate:", label, href)
+                response = page.request.get(href, timeout=60000)
+                if response.ok:
+                    body = response.body()
+                    if len(body) > 1_000_000 and body[:2] == b"PK":
+                        OUTPUT.write_bytes(body)
+                        return True
+            except Exception as exc:
+                print("Direct link check:", str(exc)[:300])
+    return False
+
+
+def click_download_controls(page):
+    for frame in page.frames:
+        try:
+            elements = frame.locator("a, button, input[type=button], input[type=submit]").all()
+        except Exception:
+            continue
+        for element in elements:
+            try:
+                if not element.is_visible():
+                    continue
+                label = " ".join(
+                    (element.inner_text(timeout=800) or element.get_attribute("value") or "").split()
+                )
+                if not re.search(r"download|baixar mod|gerar link", label, re.I):
+                    continue
+                print("Trying page control:", repr(label))
+                try:
+                    with page.expect_download(timeout=12000) as event:
+                        element.click(timeout=5000)
+                    download = event.value
+                    download.save_as(str(OUTPUT.resolve()))
+                    if valid_zip(OUTPUT):
+                        return True
+                except PlaywrightTimeoutError:
+                    # If the page redirected to another step, inspect it next.
+                    page.wait_for_timeout(1500)
+                    if attempt_direct_links(page):
+                        return True
+            except Exception as exc:
+                print("Control error:", str(exc)[:300])
+    return False
 
 
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(accept_downloads=True)
-        page = context.new_page()
-        page.set_default_timeout(20000)
-        page.goto(SOURCE, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(2500)
-        print("Initial page:", page.url, "|", page.title())
-
-        generate = page.get_by_role("link", name=re.compile(r"Generate Link", re.I)).first
-        if generate.count() == 0:
-            generate = page.get_by_text(re.compile(r"^Generate Link$", re.I)).first
-        if generate.count() == 0:
-            raise RuntimeError("The HSRC file host did not expose its Generate Link control.")
-
-        generate.click()
-        page.wait_for_load_state("domcontentloaded", timeout=30000)
-        page.wait_for_timeout(2500)
-        print("Download page:", page.url, "|", page.title())
-
-        controls = visible_download_controls(page)
-        for _, label, href, download in controls:
-            print("Download control:", repr(label), "href=", href, "download=", download)
-
-        # ModsFire may enable its download button after the ad/interstitial
-        # scripts have initialized. Wait for a real browser download event.
-        deadline = time.monotonic() + 90
-        last_error = None
-        while time.monotonic() < deadline:
-            controls = visible_download_controls(page)
-            candidates = [
-                (element, label, href)
-                for element, label, href, _ in controls
-                if re.fullmatch(r"download(?:\s+file)?", label.strip(), re.I)
-                or ("download" in href.lower() and "premium" not in href.lower())
-            ]
-            if not candidates:
-                page.wait_for_timeout(2000)
-                continue
-            for element, label, href in candidates:
-                try:
-                    with page.expect_download(timeout=12000) as event:
-                        element.click()
-                    download = event.value
-                    download.save_as(str(OUTPUT.resolve()))
-                    print("Downloaded:", OUTPUT.resolve(), "bytes:", OUTPUT.stat().st_size)
+        for label, url in SOURCES:
+            page = context.new_page()
+            try:
+                print("Opening source:", label, url)
+                page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(1800)
+                print("Page state:", page.url, "|", page.title())
+                if "just a moment" in page.title().lower():
+                    print("Source shows a bot-protection page; not attempting to bypass it.")
+                    continue
+                if attempt_direct_links(page):
+                    print("Saved direct ZIP:", OUTPUT.resolve(), OUTPUT.stat().st_size)
                     browser.close()
-                    if OUTPUT.stat().st_size < 1_000_000:
-                        raise RuntimeError("The downloaded file is unexpectedly small.")
                     return
-                except PlaywrightTimeoutError as exc:
-                    last_error = exc
-                    page.wait_for_timeout(1500)
-                    # If the control is a direct URL, try it inside the same
-                    # browser context so any generated cookies are retained.
-                    if href.startswith("http"):
-                        response = page.request.get(href, timeout=60000)
-                        if response.ok:
-                            body = response.body()
-                            if body[:2] == b"PK" and len(body) > 1_000_000:
-                                OUTPUT.write_bytes(body)
-                                print("Downloaded by browser request:", len(body), "bytes")
-                                browser.close()
-                                return
-            page.wait_for_timeout(2000)
-
-        print("Final page:", page.url, "|", page.title())
-        print("Remaining controls:")
-        for _, label, href, download in visible_download_controls(page):
-            print(repr(label), href, download)
+                if click_download_controls(page):
+                    print("Saved browser ZIP:", OUTPUT.resolve(), OUTPUT.stat().st_size)
+                    browser.close()
+                    return
+                print("No working archive control found on", label)
+            except Exception as exc:
+                print("Source attempt failed:", label, repr(exc))
         browser.close()
-        raise RuntimeError("ModsFire did not start a ZIP download after its normal Generate Link / Download flow.") from last_error
+    if not valid_zip(OUTPUT):
+        raise RuntimeError("No accessible direct ZIP was provided by the public mirrors.")
+    print("Downloaded:", OUTPUT.resolve(), OUTPUT.stat().st_size)
 
 
 if __name__ == "__main__":
