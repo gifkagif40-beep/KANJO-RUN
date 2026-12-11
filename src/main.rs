@@ -124,7 +124,7 @@ fn setup(
     commands.spawn((
         PlayerCar,
         VehicleMotion::default(),
-        Transform::from_xyz(0.0, 0.13, -3.2),
+        Transform::from_xyz(0.0, 0.24, -3.2),
         WorldAssetRoot(honda_scene),
     ));
 
