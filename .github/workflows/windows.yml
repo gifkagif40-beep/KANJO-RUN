@@ -37,27 +37,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install git+https://github.com/semiloker/assetto-corsa-gltf.git
 
-      - name: Download original HSRC Honda archive
-        shell: pwsh
+      - name: Install browser automation
         run: |
-          $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'honda-ek9-source.zip'
-          $url = 'https://modsfire.com/download/69xFaDy018b73C0/dd5cf'
-          curl.exe --fail --location --retry 3 --retry-delay 2 --user-agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' --referer 'https://modsfire.com/69xFaDy018b73C0' --output $archive --write-out 'HTTP=%{http_code} FINAL=%{url_effective}`n' $url
-          if ($LASTEXITCODE -ne 0) { throw 'Honda archive download failed.' }
-          $info = Get-Item $archive
-          $stream = [System.IO.File]::OpenRead($archive)
-          try {
-            $header = New-Object byte[] 4
-            [void]$stream.Read($header, 0, 4)
-          } finally { $stream.Dispose() }
-          if ($info.Length -lt 1000000 -or $header[0] -ne 0x50 -or $header[1] -ne 0x4B) {
-            $snippet = [System.IO.File]::ReadAllText($archive)
-            Write-Host "Non-ZIP source response ($($info.Length) bytes):"
-            Write-Host $snippet.Substring(0, [Math]::Min(6000, $snippet.Length))
-            throw 'The source host returned an intermediate page, not the Honda ZIP.'
-          }
-          Write-Host "Downloaded source archive: $($info.Length) bytes"
+          python -m pip install playwright
+          python -m playwright install chromium
+
+      - name: Download original HSRC Honda archive
+        run: python scripts/download_honda.py
 
       - name: Extract and validate Honda model
         shell: pwsh
