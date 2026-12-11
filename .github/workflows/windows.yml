@@ -4,7 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - 'assets/honda-civic-ek9.glb'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'README.md'
+      - '.github/workflows/windows.yml'
+      - 'assets/**'
   workflow_dispatch:
 
 permissions:
@@ -16,25 +20,90 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
-      - name: Verify Honda asset
+
+      - name: Install KN5 converter
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install assetto-corsa-gltf==1.0.0
+
+      - name: Download original HSRC Honda archive
         shell: pwsh
         run: |
-          if (-not (Test-Path 'assets/honda-civic-ek9.glb')) {
-            throw 'Missing assets/honda-civic-ek9.glb. Upload the supplied Honda model before building.'
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'honda-ek9-source.zip'
+          $url = 'https://stmods.org/download_file.php?path=link1&update_id=120115'
+          curl.exe --fail --location --retry 3 --retry-delay 2 --user-agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' $url --output $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Honda archive download failed.' }
+          $info = Get-Item $archive
+          if ($info.Length -lt 1000000) { throw "Download was too small ($($info.Length) bytes); source host did not return the mod archive." }
+          $stream = [System.IO.File]::OpenRead($archive)
+          try {
+            $header = New-Object byte[] 4
+            [void]$stream.Read($header, 0, 4)
+          } finally { $stream.Dispose() }
+          if ($header[0] -ne 0x50 -or $header[1] -ne 0x4B) {
+            $snippet = [System.IO.File]::ReadAllText($archive)
+            Write-Host $snippet.Substring(0, [Math]::Min(500, $snippet.Length))
+            throw 'The source host did not return a ZIP archive.'
           }
+          Write-Host "Downloaded source archive: $($info.Length) bytes"
+
+      - name: Extract and validate Honda model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'honda-ek9-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'honda-ek9-source'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $kn5 = Get-ChildItem -Path $extract -Filter 'hsrc_ek9_lod_A.kn5' -File -Recurse | Select-Object -First 1
+          if ($null -eq $kn5) { throw 'The downloaded archive does not contain hsrc_ek9_lod_A.kn5.' }
+          $marker = [System.Text.Encoding]::ASCII.GetBytes('__AC_SHADERS_PATCH_KN5ENC_v1__')
+          $bytes = [System.IO.File]::ReadAllBytes($kn5.FullName)
+          $raw = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if ($raw.Contains('__AC_SHADERS_PATCH_KN5ENC_v1__')) { throw 'The source KN5 is CSP-encrypted; refusing to build a fake or incomplete car.' }
+          Write-Host "Verified Honda KN5: $($kn5.FullName), $($bytes.Length) bytes"
+          "HONDA_KN5=$($kn5.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Convert the actual Honda model to GLB
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path assets | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 'honda-ek9-glb'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          kn5-to-gltf $env:HONDA_KN5 $out --name honda-civic-ek9 --skin Championship_White --glb
+          if ($LASTEXITCODE -ne 0) { throw 'KN5 to GLB conversion failed.' }
+          $model = Join-Path $out 'honda-civic-ek9.glb'
+          if (-not (Test-Path $model)) { throw 'Converter did not create honda-civic-ek9.glb.' }
+          Copy-Item $model 'assets/honda-civic-ek9.glb' -Force
+          $size = (Get-Item 'assets/honda-civic-ek9.glb').Length
+          if ($size -lt 1000000) { throw "Converted model is unexpectedly small ($size bytes)." }
+          Write-Host "Real Honda model ready: $size bytes"
+
       - name: Build release
         run: cargo build --release
-      - name: Package executable and car asset
+
+      - name: Package executable and Honda asset
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist/assets | Out-Null
           Copy-Item target/release/kanjo-run.exe dist/kanjo-run.exe
           Copy-Item assets/honda-civic-ek9.glb dist/assets/honda-civic-ek9.glb
           Compress-Archive -Path dist/* -DestinationPath KANJO-RUN-Honda-Windows.zip -Force
+          Write-Host "Package size: $((Get-Item KANJO-RUN-Honda-Windows.zip).Length) bytes"
+
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
