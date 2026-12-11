@@ -1,10 +1,14 @@
 # KANJO RUN — Honda Civic EK9 prototype
 
-This branch is configured to load the actual Honda Civic EK9 model converted from the Assetto Corsa KN5 archive supplied in this chat. The player car is no longer a procedural box-shaped stand-in.
+This private project uses the actual HSRC Honda Civic [EK9] Turbo model (1998) rather than a procedural car stand-in.
 
-## Required model
+## Model handling
 
-The game loads `assets/honda-civic-ek9.glb#Scene0`. Add the supplied `honda-civic-ek9.glb` file to that exact path. The Windows build workflow is triggered when this asset is pushed to `main`.
+The Windows build workflow fetches the publicly listed HSRC version 1.04 archive, checks the ZIP, converts its unencrypted KN5 model to a self-contained GLB with the assetto-corsa-gltf converter, and packages that asset beside the executable. The repository itself remains private and does not commit the third-party model.
+
+Source listing: https://stmods.org/assetto_corsa/mods/honda_civic_ek9_turbo_by_hsrc_for_assetto_corsa/
+
+The game loads assets/honda-civic-ek9.glb through Bevy's glTF scene loader. The selected livery is Championship White.
 
 ## Controls
 
@@ -13,16 +17,16 @@ The game loads `assets/honda-civic-ek9.glb#Scene0`. Add the supplied `honda-civi
 - A / Left: steer left
 - D / Right: steer right
 
-The camera smoothly follows behind the car and keeps its aim on the vehicle body.
+The camera follows behind the car and keeps its aim on the vehicle body.
 
 ## Windows build
 
-After the GLB is present in `assets/`, the GitHub Actions workflow builds the release executable and packages it together with the model as `KANJO-RUN-Honda-Windows.zip`. You can also launch the workflow manually from the Actions tab.
+GitHub Actions downloads and converts the model, builds the release executable, then packages both the executable and the GLB together as KANJO-RUN-Honda-Windows.zip. A push to the main project files starts the workflow; it can also be started manually from the Actions tab.
 
 ## Prototype status
 
-This is a playable technical prototype, not a finished commercial game. The road remains a procedural touge test course, and the controller is basic keyboard driving rather than a full tire/suspension simulation. The static GLB conversion does not include the Assetto Corsa KS steering/gear animations.
+This is a playable technical prototype, not a finished commercial game. The road is still a procedural touge test course, and vehicle control is a basic keyboard prototype rather than a complete tire/suspension simulation. Assetto Corsa KS steering and gear animations and the encrypted physics package are not imported.
 
 ## Asset rights
 
-Please confirm the original mod author's license before redistributing the model publicly or using it in a commercial release.
+The model is credited to HSRC in the public listing. Keep this repository private and verify the original author's terms before public distribution or commercial use.
