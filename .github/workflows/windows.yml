@@ -1,8 +1,10 @@
-name: Build Windows EXE
+name: Build Windows EXE with Honda
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'assets/honda-civic-ek9.glb'
   workflow_dispatch:
 
 permissions:
@@ -14,27 +16,29 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
-
-      - name: Build release
-        run: cargo build --release
-
-      - name: Package executable
+      - name: Verify Honda asset
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          if (-not (Test-Path 'assets/honda-civic-ek9.glb')) {
+            throw 'Missing assets/honda-civic-ek9.glb. Upload the supplied Honda model before building.'
+          }
+      - name: Build release
+        run: cargo build --release
+      - name: Package executable and car asset
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/assets | Out-Null
           Copy-Item target/release/kanjo-run.exe dist/kanjo-run.exe
-          Compress-Archive -Path dist/kanjo-run.exe -DestinationPath KANJO-RUN-Windows.zip -Force
-
+          Copy-Item assets/honda-civic-ek9.glb dist/assets/honda-civic-ek9.glb
+          Compress-Archive -Path dist/* -DestinationPath KANJO-RUN-Honda-Windows.zip -Force
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: KANJO-RUN-Windows
-          path: KANJO-RUN-Windows.zip
+          name: KANJO-RUN-Honda-Windows
+          path: KANJO-RUN-Honda-Windows.zip
           if-no-files-found: error
           retention-days: 30
