@@ -42,8 +42,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:RUNNER_TEMP 'honda-ek9-source.zip'
-          $url = 'https://stmods.org/download_file.php?path=link1&update_id=120115'
-          curl.exe --fail --location --retry 3 --retry-delay 2 --user-agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' $url --output $archive
+          $url = 'https://modsfire.com/download/69xFaDy018b73C0/dd5cf'
+          curl.exe --fail --location --retry 3 --retry-delay 2 --user-agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' --referer 'https://modsfire.com/69xFaDy018b73C0' --output $archive --write-out 'HTTP=%{http_code} FINAL=%{url_effective}`n' $url
           if ($LASTEXITCODE -ne 0) { throw 'Honda archive download failed.' }
           $info = Get-Item $archive
           $stream = [System.IO.File]::OpenRead($archive)
