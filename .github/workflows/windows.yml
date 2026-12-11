@@ -46,16 +46,16 @@ jobs:
           curl.exe --fail --location --retry 3 --retry-delay 2 --user-agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' $url --output $archive
           if ($LASTEXITCODE -ne 0) { throw 'Honda archive download failed.' }
           $info = Get-Item $archive
-          if ($info.Length -lt 1000000) { throw "Download was too small ($($info.Length) bytes); source host did not return the mod archive." }
           $stream = [System.IO.File]::OpenRead($archive)
           try {
             $header = New-Object byte[] 4
             [void]$stream.Read($header, 0, 4)
           } finally { $stream.Dispose() }
-          if ($header[0] -ne 0x50 -or $header[1] -ne 0x4B) {
+          if ($info.Length -lt 1000000 -or $header[0] -ne 0x50 -or $header[1] -ne 0x4B) {
             $snippet = [System.IO.File]::ReadAllText($archive)
-            Write-Host $snippet.Substring(0, [Math]::Min(500, $snippet.Length))
-            throw 'The source host did not return a ZIP archive.'
+            Write-Host "Non-ZIP source response ($($info.Length) bytes):"
+            Write-Host $snippet.Substring(0, [Math]::Min(6000, $snippet.Length))
+            throw 'The source host returned an intermediate page, not the Honda ZIP.'
           }
           Write-Host "Downloaded source archive: $($info.Length) bytes"
 
