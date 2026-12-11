@@ -1,26 +1,28 @@
-# KANJO RUN
+# KANJO RUN — Honda Civic EK9 prototype
 
-A Japanese touge driving game prototype built with Rust and Bevy.
+This branch is configured to load the actual Honda Civic EK9 model converted from the Assetto Corsa KN5 archive supplied in this chat. The player car is no longer a procedural box-shaped stand-in.
 
-## Current prototype
+## Required model
 
-- Bevy 0.20 application scaffold
-- Temporary 3D greybox road and test car
-- Keyboard controls: W/S or Up/Down to drive, A/D or Left/Right to steer
-- Automated Windows release build via GitHub Actions
+The game loads `assets/honda-civic-ek9.glb#Scene0`. Add the supplied `honda-civic-ek9.glb` file to that exact path. The Windows build workflow is triggered when this asset is pushed to `main`.
 
-## Build locally
+## Controls
 
-```powershell
-cargo build --release
-```
+- W / Up: accelerate
+- S / Down: reverse / brake
+- A / Left: steer left
+- D / Right: steer right
 
-The Windows executable is written to `target/release/kanjo-run.exe`.
+The camera smoothly follows behind the car and keeps its aim on the vehicle body.
 
-## Important status
+## Windows build
 
-This is an early technical greybox, not the finished game. The Honda Civic EK9 Assetto Corsa model, real Irohazaka track, vehicle tire physics, wheel/gamepad input, audio, and multiplayer are not integrated yet. The Assetto Corsa model must be converted and used in accordance with its author's license.
+After the GLB is present in `assets/`, the GitHub Actions workflow builds the release executable and packages it together with the model as `KANJO-RUN-Honda-Windows.zip`. You can also launch the workflow manually from the Actions tab.
 
-## Get the Windows build
+## Prototype status
 
-Open the repository's **Actions** tab, select the latest successful **Build Windows EXE** run, and download the `KANJO-RUN-Windows` artifact.
+This is a playable technical prototype, not a finished commercial game. The road remains a procedural touge test course, and the controller is basic keyboard driving rather than a full tire/suspension simulation. The static GLB conversion does not include the Assetto Corsa KS steering/gear animations.
+
+## Asset rights
+
+Please confirm the original mod author's license before redistributing the model publicly or using it in a commercial release.
