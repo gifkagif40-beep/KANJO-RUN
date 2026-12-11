@@ -9,7 +9,7 @@ struct VehicleMotion { speed: f32 }
 #[derive(Component)]
 struct FollowCamera;
 
-const HONDA_MODEL: &str = "honda-civic-ek9.glb#Scene0";
+const HONDA_MODEL: &str = "honda-civic-ek9.glb";
 
 fn main() {
     App::new()
@@ -118,7 +118,9 @@ fn setup(
 
     // Load the real supplied Honda Civic EK9 model, not a procedural car proxy.
     // The converted GLB retains the mesh hierarchy and four wheel-centre nodes.
-    let honda_scene: Handle<WorldAsset> = asset_server.load(HONDA_MODEL);
+    let honda_scene: Handle<WorldAsset> = asset_server.load(
+        GltfAssetLabel::Scene(0).from_asset(HONDA_MODEL),
+    );
     commands.spawn((
         PlayerCar,
         VehicleMotion::default(),
