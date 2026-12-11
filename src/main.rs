@@ -1,17 +1,21 @@
 use bevy::prelude::*;
-use std::f32::consts::FRAC_PI_2;
 
 #[derive(Component)]
 struct PlayerCar;
 
+#[derive(Component, Default)]
+struct VehicleMotion { speed: f32 }
+
 #[derive(Component)]
 struct FollowCamera;
+
+const HONDA_MODEL: &str = "honda-civic-ek9.glb#Scene0";
 
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "KANJO RUN — Irohazaka Prototype".into(),
+                title: "KANJO RUN — Honda Civic EK9".into(),
                 resolution: (1600, 900).into(),
                 ..default()
             }),
@@ -24,26 +28,24 @@ fn main() {
 
 fn setup(
     mut commands: Commands,
+    asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let asphalt = materials.add(Color::srgb(0.105, 0.115, 0.13));
-    let white = materials.add(Color::srgb(0.88, 0.89, 0.86));
-    let body = materials.add(Color::srgb(0.88, 0.89, 0.87));
-    let glass = materials.add(Color::srgb(0.035, 0.075, 0.095));
-    let tire = materials.add(Color::srgb(0.025, 0.027, 0.03));
-    let rim = materials.add(Color::srgb(0.72, 0.57, 0.22));
+    let line = materials.add(Color::srgb(0.88, 0.89, 0.86));
     let forest = materials.add(Color::srgb(0.075, 0.19, 0.105));
     let trunk = materials.add(Color::srgb(0.19, 0.12, 0.075));
     let rail_mat = materials.add(Color::srgb(0.58, 0.62, 0.64));
+    let ground = materials.add(Color::srgb(0.105, 0.16, 0.105));
 
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(1800.0, 1800.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.105, 0.16, 0.105))),
+        MeshMaterial3d(ground),
         Transform::from_xyz(0.0, -2.0, -600.0),
     ));
 
-    // Procedural winding uphill road: 190 connected sections, roadside forest and guardrails.
+    // Procedural winding touge test road with guardrails and roadside forest.
     let road_mesh = meshes.add(Cuboid::new(9.0, 0.22, 7.25));
     let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 7.25));
     let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, 7.0));
@@ -74,8 +76,9 @@ fn setup(
             let edge_pos = mid + side_offset * 4.35 + Vec3::Y * 0.13;
             commands.spawn((
                 Mesh3d(edge_mesh.clone()),
-                MeshMaterial3d(white.clone()),
-                Transform::from_translation(edge_pos).with_rotation(rotation)
+                MeshMaterial3d(line.clone()),
+                Transform::from_translation(edge_pos)
+                    .with_rotation(rotation)
                     .with_scale(Vec3::new(1.0, 1.0, length / 7.25)),
             ));
 
@@ -84,14 +87,15 @@ fn setup(
                 commands.spawn((
                     Mesh3d(rail_mesh.clone()),
                     MeshMaterial3d(rail_mat.clone()),
-                    Transform::from_translation(rail_pos).with_rotation(rotation)
+                    Transform::from_translation(rail_pos)
+                        .with_rotation(rotation)
                         .with_scale(Vec3::new(1.0, 1.0, length / 7.0)),
                 ));
                 let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.22;
                 commands.spawn((
                     Mesh3d(post_mesh.clone()),
                     MeshMaterial3d(rail_mat.clone()),
-                    Transform::from_translation(post_pos).with_rotation(rotation),
+                    Transform::from_translation(post_pos),
                 ));
             }
 
@@ -112,49 +116,15 @@ fn setup(
         previous = next;
     }
 
-    // Temporary EK9-shaped hatchback greybox. The supplied KN5 asset still
-    // needs conversion to glTF/GLB before the actual mod mesh can be loaded.
-    let body_mesh = meshes.add(Cuboid::new(1.78, 0.62, 3.95));
-    let cabin_mesh = meshes.add(Cuboid::new(1.48, 0.68, 1.95));
-    let hood_mesh = meshes.add(Cuboid::new(1.68, 0.18, 1.05));
-    let wheel_mesh = meshes.add(Cylinder::new(0.37, 0.22));
-    let hub_mesh = meshes.add(Cylinder::new(0.20, 0.235));
-
+    // Load the real supplied Honda Civic EK9 model, not a procedural car proxy.
+    // The converted GLB retains the mesh hierarchy and four wheel-centre nodes.
+    let honda_scene: Handle<WorldAsset> = asset_server.load(HONDA_MODEL);
     commands.spawn((
         PlayerCar,
-        Transform::from_xyz(0.0, 0.58, 1.0),
-        Visibility::default(),
-    )).with_children(|car| {
-        car.spawn((
-            Mesh3d(body_mesh),
-            MeshMaterial3d(body.clone()),
-            Transform::from_xyz(0.0, 0.12, 0.0),
-        ));
-        car.spawn((
-            Mesh3d(cabin_mesh),
-            MeshMaterial3d(glass.clone()),
-            Transform::from_xyz(0.0, 0.70, 0.05),
-        ));
-        car.spawn((
-            Mesh3d(hood_mesh),
-            MeshMaterial3d(body.clone()),
-            Transform::from_xyz(0.0, 0.41, -1.63),
-        ));
-        for x in [-0.91_f32, 0.91] {
-            for z in [-1.25_f32, 1.25] {
-                car.spawn((
-                    Mesh3d(wheel_mesh.clone()),
-                    MeshMaterial3d(tire.clone()),
-                    Transform::from_xyz(x, -0.16, z).with_rotation(Quat::from_rotation_z(FRAC_PI_2)),
-                ));
-                car.spawn((
-                    Mesh3d(hub_mesh.clone()),
-                    MeshMaterial3d(rim.clone()),
-                    Transform::from_xyz(x * 1.01, -0.16, z).with_rotation(Quat::from_rotation_z(FRAC_PI_2)),
-                ));
-            }
-        }
-    });
+        VehicleMotion::default(),
+        Transform::from_xyz(0.0, 0.13, -3.2),
+        WorldAssetRoot(honda_scene),
+    ));
 
     commands.spawn((
         DirectionalLight {
@@ -168,7 +138,8 @@ fn setup(
     commands.spawn((
         Camera3d::default(),
         FollowCamera,
-        Transform::from_xyz(0.0, 5.0, 12.0).looking_at(Vec3::new(0.0, 0.9, 1.0), Vec3::Y),
+        Transform::from_xyz(0.0, 3.8, 7.5)
+            .looking_at(Vec3::new(0.0, 0.8, -3.2), Vec3::Y),
     ));
 }
 
@@ -183,10 +154,11 @@ fn track_point(i: usize) -> Vec3 {
 fn drive_car(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut car: Query<&mut Transform, With<PlayerCar>>,
+    mut car: Query<(&mut Transform, &mut VehicleMotion), With<PlayerCar>>,
 ) {
-    let Ok(mut transform) = car.single_mut() else { return; };
+    let Ok((mut transform, mut motion)) = car.single_mut() else { return; };
     let dt = time.delta_secs().min(0.05);
+
     let mut throttle = 0.0;
     if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { throttle += 1.0; }
     if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { throttle -= 1.0; }
@@ -195,8 +167,13 @@ fn drive_car(
     if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { steering += 1.0; }
     if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { steering -= 1.0; }
 
-    transform.rotate_y(steering * dt * 1.45);
-    transform.translation += transform.forward() * throttle * dt * 22.0;
+    motion.speed = (motion.speed + throttle * 15.0 * dt).clamp(-8.0, 48.0);
+    let drag = if throttle.abs() < 0.01 { 0.30 } else { 0.055 };
+    motion.speed *= 1.0 - drag * dt;
+
+    let speed_factor = (motion.speed / 14.0).clamp(-1.0, 1.0);
+    transform.rotate_y(steering * speed_factor * 1.35 * dt);
+    transform.translation += transform.forward() * motion.speed * dt;
 }
 
 fn follow_camera(
@@ -205,8 +182,7 @@ fn follow_camera(
     mut camera: Query<&mut Transform, (With<FollowCamera>, Without<PlayerCar>)>,
 ) {
     let (Ok(car), Ok(mut camera)) = (car.single(), camera.single_mut()) else { return; };
-    // Smooth third-person chase camera, kept behind the car and aimed at its body.
-    let target = car.translation + car.rotation * Vec3::new(0.0, 4.2, 10.5);
+    let target = car.translation + car.rotation * Vec3::new(0.0, 3.6, 8.5);
     let smooth = 1.0 - (-time.delta_secs() * 5.5).exp();
     camera.translation = camera.translation.lerp(target, smooth);
     camera.look_at(car.translation + Vec3::new(0.0, 0.85, 0.0), Vec3::Y);
