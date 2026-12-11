@@ -9,6 +9,7 @@ on:
       - 'README.md'
       - '.github/workflows/windows.yml'
       - 'assets/**'
+      - 'scripts/**'
   workflow_dispatch:
 
 permissions:
