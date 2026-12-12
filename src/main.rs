@@ -45,7 +45,7 @@ const MODEL_BOTTOM: f32 = -0.1264;
 
 fn main() {
     App::new()
-        .insert_resource(AmbientLight {
+        .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.82, 0.88, 1.0),
             brightness: 420.0,
             ..default()
@@ -171,7 +171,7 @@ fn setup(
     commands.spawn((
         DirectionalLight {
             illuminance: 24_000.0,
-            shadows_enabled: true,
+            shadow_maps_enabled: true,
             ..default()
         },
         Transform::from_xyz(-80.0, 140.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
