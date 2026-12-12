@@ -3,16 +3,53 @@ use bevy::prelude::*;
 #[derive(Component)]
 struct PlayerCar;
 
-#[derive(Component, Default)]
-struct VehicleMotion { speed: f32 }
-
 #[derive(Component)]
 struct FollowCamera;
 
+#[derive(Component)]
+struct VehicleMotion {
+    speed: f32,
+    vertical_speed: f32,
+    steering_angle: f32,
+    wheel_spin: f32,
+    suspension_pitch: f32,
+    suspension_roll: f32,
+}
+
+impl Default for VehicleMotion {
+    fn default() -> Self {
+        Self {
+            speed: 0.0,
+            vertical_speed: 0.0,
+            steering_angle: 0.0,
+            wheel_spin: 0.0,
+            suspension_pitch: 0.0,
+            suspension_roll: 0.0,
+        }
+    }
+}
+
+#[derive(Component)]
+struct WheelVisual {
+    base_rotation: Quat,
+    front: bool,
+}
+
 const HONDA_MODEL: &str = "honda-civic-ek9.glb";
+const ROAD_HALF_WIDTH: f32 = 4.5;
+const ROAD_THICKNESS: f32 = 0.22;
+const CAR_WHEELBASE: f32 = 2.62;
+const WHEEL_X: f32 = 0.74;
+const WHEEL_Z: f32 = 1.31;
+const MODEL_BOTTOM: f32 = -0.1264;
 
 fn main() {
     App::new()
+        .insert_resource(AmbientLight {
+            color: Color::srgb(0.82, 0.88, 1.0),
+            brightness: 420.0,
+            ..default()
+        })
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "KANJO RUN — Honda Civic EK9".into(),
@@ -22,7 +59,12 @@ fn main() {
             ..default()
         }))
         .add_systems(Startup, setup)
-        .add_systems(Update, (drive_car, follow_camera))
+        .add_systems(Update, (
+            discover_wheel_nodes,
+            drive_car,
+            animate_wheels,
+            follow_camera,
+        ).chain())
         .run();
 }
 
@@ -33,10 +75,10 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let asphalt = materials.add(Color::srgb(0.105, 0.115, 0.13));
-    let line = materials.add(Color::srgb(0.88, 0.89, 0.86));
+    let line = materials.add(Color::srgb(0.92, 0.93, 0.90));
     let forest = materials.add(Color::srgb(0.075, 0.19, 0.105));
     let trunk = materials.add(Color::srgb(0.19, 0.12, 0.075));
-    let rail_mat = materials.add(Color::srgb(0.58, 0.62, 0.64));
+    let rail_mat = materials.add(Color::srgb(0.68, 0.72, 0.74));
     let ground = materials.add(Color::srgb(0.105, 0.16, 0.105));
 
     commands.spawn((
@@ -45,8 +87,8 @@ fn setup(
         Transform::from_xyz(0.0, -2.0, -600.0),
     ));
 
-    // Procedural winding touge test road with guardrails and roadside forest.
-    let road_mesh = meshes.add(Cuboid::new(9.0, 0.22, 7.25));
+    // Road segments are 0.22 m thick; the physical contact surface is their top face.
+    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, 7.25));
     let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 7.25));
     let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, 7.0));
     let post_mesh = meshes.add(Cuboid::new(0.13, 0.85, 0.13));
@@ -116,22 +158,20 @@ fn setup(
         previous = next;
     }
 
-    // Load the real supplied Honda Civic EK9 model, not a procedural car proxy.
-    // The converted GLB retains the mesh hierarchy and four wheel-centre nodes.
-    let honda_scene: Handle<WorldAsset> = asset_server.load(
-        GltfAssetLabel::Scene(0).from_asset(HONDA_MODEL),
-    );
+    // The source GLB has separate named wheel/rim/brake nodes at the four real wheel hubs.
+    let honda_scene: Handle<WorldAsset> =
+        asset_server.load(GltfAssetLabel::Scene(0).from_asset(HONDA_MODEL));
     commands.spawn((
         PlayerCar,
         VehicleMotion::default(),
-        Transform::from_xyz(0.0, 0.24, -3.2),
+        Transform::from_xyz(0.0, 0.0, -3.2),
         WorldAssetRoot(honda_scene),
     ));
 
     commands.spawn((
         DirectionalLight {
-            illuminance: 18_000.0,
-            shadow_maps_enabled: true,
+            illuminance: 24_000.0,
+            shadows_enabled: true,
             ..default()
         },
         Transform::from_xyz(-80.0, 140.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -140,7 +180,7 @@ fn setup(
     commands.spawn((
         Camera3d::default(),
         FollowCamera,
-        Transform::from_xyz(0.0, 3.8, 7.5)
+        Transform::from_xyz(0.0, 3.5, 7.5)
             .looking_at(Vec3::new(0.0, 0.8, -3.2), Vec3::Y),
     ));
 }
@@ -153,30 +193,154 @@ fn track_point(i: usize) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+// Returns the top of the nearest road segment and its local tangent.
+fn road_sample(position: Vec3) -> (f32, Vec3, f32) {
+    let mut best_distance = f32::MAX;
+    let mut best_height = 0.11;
+    let mut best_tangent = Vec3::NEG_Z;
+    let mut best_lateral = 0.0;
+
+    for i in 0..190 {
+        let a = track_point(i);
+        let b = track_point(i + 1);
+        let ab = b - a;
+        let denom = ab.x * ab.x + ab.z * ab.z;
+        let t = (((position.x - a.x) * ab.x + (position.z - a.z) * ab.z)
+            / denom.max(0.0001)).clamp(0.0, 1.0);
+        let closest = a + ab * t;
+        let dx = position.x - closest.x;
+        let dz = position.z - closest.z;
+        let distance = dx * dx + dz * dz;
+        if distance < best_distance {
+            best_distance = distance;
+            best_height = closest.y + ROAD_THICKNESS * 0.5;
+            best_tangent = ab.normalize_or_zero();
+            let right = Vec3::new(-best_tangent.z, 0.0, best_tangent.x);
+            best_lateral = (position - closest).dot(right);
+        }
+    }
+    (best_height, best_tangent, best_lateral)
+}
+
+fn discover_wheel_nodes(
+    mut commands: Commands,
+    query: Query<(Entity, &Name, &Transform), Without<WheelVisual>>,
+) {
+    for (entity, name, transform) in &query {
+        let n = name.as_str();
+        let is_wheel_part = ["_LF_", "_RF_", "_LR_", "_RR_"]
+            .iter()
+            .any(|suffix| n.contains(suffix));
+        if is_wheel_part {
+            commands.entity(entity).insert(WheelVisual {
+                base_rotation: transform.rotation,
+                front: n.contains("_LF_") || n.contains("_RF_"),
+            });
+        }
+    }
+}
+
 fn drive_car(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut car: Query<(&mut Transform, &mut VehicleMotion), With<PlayerCar>>,
 ) {
     let Ok((mut transform, mut motion)) = car.single_mut() else { return; };
-    let dt = time.delta_secs().min(0.05);
+    let dt = time.delta_secs().min(0.033);
 
-    let mut throttle = 0.0;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { throttle += 1.0; }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { throttle -= 1.0; }
+    let throttle = (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) as i32 as f32
+        - (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) as i32 as f32;
+    let steer_input = (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i32 as f32
+        - (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i32 as f32;
 
-    let mut steering = 0.0;
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { steering += 1.0; }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { steering -= 1.0; }
+    // Engine, braking and rolling resistance.
+    let acceleration = if throttle < -0.5 && motion.speed > 1.0 {
+        -27.0
+    } else {
+        throttle * 10.5
+    };
+    motion.speed += acceleration * dt;
+    if throttle.abs() < 0.01 {
+        motion.speed *= 1.0 - 0.42 * dt;
+    }
+    motion.speed = motion.speed.clamp(-7.0, 52.0);
 
-    motion.speed = (motion.speed + throttle * 15.0 * dt).clamp(-8.0, 48.0);
-    let drag = if throttle.abs() < 0.01 { 0.30 } else { 0.055 };
-    motion.speed *= 1.0 - drag * dt;
+    let steer_target = steer_input * 0.52;
+    motion.steering_angle += (steer_target - motion.steering_angle) * (dt * 8.0).min(1.0);
 
-    let speed_factor = (motion.speed / 14.0).clamp(-1.0, 1.0);
-    transform.rotate_y(steering * speed_factor * 1.35 * dt);
+    // Bicycle-model yaw rate with a speed-sensitive steering response.
+    let yaw_rate = (motion.speed / CAR_WHEELBASE) * motion.steering_angle.tan();
+    transform.rotate_y(yaw_rate * dt);
+
     let forward = transform.forward();
+    let right = transform.right();
     transform.translation += forward * motion.speed * dt;
+
+    // Keep the car on the actual generated road profile using four wheel contact samples.
+    // Spring/damper response gives visible body movement instead of allowing the chassis to fall.
+    let mut heights = [0.0_f32; 4];
+    let offsets = [
+        Vec3::new(-WHEEL_X, 0.0, -WHEEL_Z),
+        Vec3::new(WHEEL_X, 0.0, -WHEEL_Z),
+        Vec3::new(-WHEEL_X, 0.0, WHEEL_Z),
+        Vec3::new(WHEEL_X, 0.0, WHEEL_Z),
+    ];
+    let mut lateral = 0.0;
+    for (idx, offset) in offsets.iter().enumerate() {
+        let wheel_world = transform.translation + transform.rotation * *offset;
+        let (height, _, side) = road_sample(wheel_world);
+        heights[idx] = height;
+        lateral += side;
+    }
+    let average_road = heights.iter().sum::<f32>() * 0.25;
+    let target_y = average_road - MODEL_BOTTOM + 0.012;
+    let spring_accel = (target_y - transform.translation.y) * 48.0
+        - motion.vertical_speed * 13.0;
+    motion.vertical_speed += spring_accel * dt;
+    transform.translation.y += motion.vertical_speed * dt;
+
+    // Pitch and roll react to slope and cornering, with damping.
+    let front_height = (heights[0] + heights[1]) * 0.5;
+    let rear_height = (heights[2] + heights[3]) * 0.5;
+    let target_pitch = ((front_height - rear_height) / CAR_WHEELBASE).atan() * 0.75;
+    let corner_force = (motion.speed * yaw_rate / 9.81).clamp(-0.65, 0.65);
+    let target_roll = -corner_force * 0.12;
+    motion.suspension_pitch += (target_pitch - motion.suspension_pitch) * (dt * 5.0).min(1.0);
+    motion.suspension_roll += (target_roll - motion.suspension_roll) * (dt * 6.0).min(1.0);
+
+    let yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
+    transform.rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        yaw,
+        motion.suspension_pitch,
+        motion.suspension_roll,
+    );
+
+    // Softly pull the car toward the road centre if it drifts beyond the usable surface.
+    let (_, tangent, _) = road_sample(transform.translation);
+    let road_right = Vec3::new(-tangent.z, 0.0, tangent.x);
+    let (_, _, side_offset) = road_sample(transform.translation);
+    if side_offset.abs() > ROAD_HALF_WIDTH - 1.15 {
+        let correction = (side_offset.abs() - (ROAD_HALF_WIDTH - 1.15)).min(1.5);
+        transform.translation -= road_right * side_offset.signum() * correction * dt * 2.0;
+        motion.speed *= 1.0 - 0.65 * dt;
+    }
+
+    motion.wheel_spin += motion.speed * dt / 0.31;
+    let _ = right;
+}
+
+fn animate_wheels(
+    car: Query<&VehicleMotion, With<PlayerCar>>,
+    mut wheels: Query<(&WheelVisual, &mut Transform)>,
+) {
+    let Ok(motion) = car.single() else { return; };
+    for (wheel, mut transform) in &mut wheels {
+        let steer = if wheel.front { motion.steering_angle } else { 0.0 };
+        transform.rotation = wheel.base_rotation
+            * Quat::from_rotation_y(steer)
+            * Quat::from_rotation_x(motion.wheel_spin);
+    }
 }
 
 fn follow_camera(
@@ -185,7 +349,7 @@ fn follow_camera(
     mut camera: Query<&mut Transform, (With<FollowCamera>, Without<PlayerCar>)>,
 ) {
     let (Ok(car), Ok(mut camera)) = (car.single(), camera.single_mut()) else { return; };
-    let target = car.translation + car.rotation * Vec3::new(0.0, 3.6, 8.5);
+    let target = car.translation + car.rotation * Vec3::new(0.0, 3.4, 8.0);
     let smooth = 1.0 - (-time.delta_secs() * 5.5).exp();
     camera.translation = camera.translation.lerp(target, smooth);
     camera.look_at(car.translation + Vec3::new(0.0, 0.85, 0.0), Vec3::Y);
