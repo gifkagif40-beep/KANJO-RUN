@@ -354,3 +354,5 @@ fn follow_camera(
     camera.translation = camera.translation.lerp(target, smooth);
     camera.look_at(car.translation + Vec3::new(0.0, 0.85, 0.0), Vec3::Y);
 }
+
+// suspension and wheel animation build trigger
