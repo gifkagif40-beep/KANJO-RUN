@@ -356,3 +356,5 @@ fn follow_camera(
 }
 
 // suspension and wheel animation build trigger
+
+// Rebuild after Bevy 0.20 lighting API correction.
