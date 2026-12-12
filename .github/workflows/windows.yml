@@ -1,12 +1,10 @@
 name: Build Windows EXE with Honda
 
 on:
-  workflow_dispatch:
-    inputs:
-      honda_model_url:
-        description: "One-time direct-download URL for honda-civic-ek9.glb"
-        required: true
-        type: string
+  push:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
 
 permissions:
   contents: read
@@ -20,13 +18,11 @@ jobs:
 
       - name: Download verified Honda EK9 model
         shell: pwsh
-        env:
-          HONDA_MODEL_URL: ${{ inputs.honda_model_url }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path assets | Out-Null
           $model = 'assets/honda-civic-ek9.glb'
-          Invoke-WebRequest -Uri $env:HONDA_MODEL_URL -OutFile $model
+          Invoke-WebRequest -Uri 'https://uc50463b62a4f3845859e06e02da.dl.dropboxusercontent.com/cd/0/get/DNqpxhHGizsRv6ChLXQrbmQRcC0MLKjvmsb7Hy5QXyXdGtg5VQcT7L7qzeOPjzEOcjtMOd3UCqPkeEWxGId0M5MqP0eCAF93RXSmlHz5KnRkhJH-ZqdKir02YZzrB71q23WecuuMpjGV89zTfr019-IjCj3y4cCPGcZOXQrssjnafQ/file?c_luid=b4df7db8' -OutFile $model
           $bytes = [System.IO.File]::ReadAllBytes($model)
           if ($bytes.Length -lt 1000000) { throw "Honda GLB is unexpectedly small ($($bytes.Length) bytes)." }
           $magic = [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4)
@@ -50,7 +46,6 @@ jobs:
           Copy-Item target/release/kanjo-run.exe dist/kanjo-run.exe
           Copy-Item assets/honda-civic-ek9.glb dist/assets/honda-civic-ek9.glb
           Compress-Archive -Path dist/* -DestinationPath KANJO-RUN-Honda-Windows.zip -Force
-          Write-Host "Package size: $((Get-Item KANJO-RUN-Honda-Windows.zip).Length) bytes"
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
