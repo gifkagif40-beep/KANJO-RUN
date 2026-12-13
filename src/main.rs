@@ -77,7 +77,6 @@ fn main() {
             discover_wheel_nodes,
             drive_car,
             animate_wheels,
-            record_telemetry,
             follow_camera,
         ).chain())
         .run();
@@ -262,6 +261,7 @@ fn discover_wheel_nodes(
 fn drive_car(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut log: ResMut<TelemetryLog>,
     mut car: Query<(&mut Transform, &mut VehicleMotion), With<PlayerCar>>,
 ) {
     let Ok((mut transform, mut motion)) = car.single_mut() else { return; };
@@ -275,7 +275,8 @@ fn drive_car(
 
     let steps = (frame_dt * 1_000.0).ceil().max(1.0) as usize;
     let dt = frame_dt / steps as f32;
-    for _ in 0..steps {
+    let frame_start_time = time.elapsed_secs() - frame_dt;
+    for step_index in 0..steps {
         let yaw = motion.state.yaw;
         let rotation = Quat::from_rotation_y(yaw);
         let offsets = [
@@ -318,6 +319,12 @@ fn drive_car(
             motion.state.pitch,
             motion.state.roll,
         );
+        log.accumulator += dt;
+        if log.accumulator >= 0.01 {
+            log.accumulator -= 0.01;
+            let sample_time = frame_start_time + dt * (step_index + 1) as f32;
+            write_telemetry(&mut log, sample_time, &motion.state);
+        }
     }
 }
 
@@ -334,18 +341,9 @@ fn animate_wheels(
     }
 }
 
-fn record_telemetry(
-    time: Res<Time>,
-    car: Query<&VehicleMotion, With<PlayerCar>>,
-    mut log: ResMut<TelemetryLog>,
-) {
-    let Ok(motion) = car.single() else { return; };
-    log.accumulator += time.delta_secs();
-    if log.accumulator < 0.01 { return; }
-    log.accumulator %= 0.01;
+fn write_telemetry(log: &mut TelemetryLog, sample_time: f32, s: &vehicle::VehicleState) {
     log.frame += 1;
     let frame = log.frame;
-    let s = &motion.state;
     let speed = s.velocity.length();
     let vx = s.velocity.dot(Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos()));
     let vy = s.velocity.dot(Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin()));
@@ -353,7 +351,7 @@ fn record_telemetry(
     if let Some(writer) = log.writer.as_mut() {
         let _ = writeln!(writer,
             "{:.4},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{:.6},{},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.2},{:.2},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5}",
-            time.elapsed_secs(), frame, speed, vx, vy, s.yaw, s.yaw_rate,
+            sample_time, frame, speed, vx, vy, s.yaw, s.yaw_rate,
             s.longitudinal_accel, s.lateral_accel, s.steering_angle, s.gear + 1,
             s.engine_rpm, s.engine_torque_nm,
             w[0].omega, w[1].omega, w[2].omega, w[3].omega,
