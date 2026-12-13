@@ -1,4 +1,7 @@
 use bevy::prelude::*;
+mod vehicle;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
 
 #[derive(Component)]
 struct PlayerCar;
@@ -13,33 +16,35 @@ struct LoadingBar;
 #[derive(Resource)]
 struct HondaAssetLoading(Handle<WorldAsset>);
 
-#[derive(Component)]
+#[derive(Component, Default)]
 struct VehicleMotion {
-    speed: f32,
-    vertical_speed: f32,
-    steering_angle: f32,
-    wheel_spin: f32,
-    suspension_pitch: f32,
-    suspension_roll: f32,
+    state: vehicle::VehicleState,
 }
 
-impl Default for VehicleMotion {
+#[derive(Resource)]
+struct TelemetryLog {
+    writer: Option<BufWriter<File>>,
+    accumulator: f32,
+    frame: u64,
+}
+
+impl Default for TelemetryLog {
     fn default() -> Self {
-        Self {
-            speed: 0.0,
-            vertical_speed: 0.0,
-            steering_angle: 0.0,
-            wheel_spin: 0.0,
-            suspension_pitch: 0.0,
-            suspension_roll: 0.0,
-        }
+        let writer = (|| {
+            fs::create_dir_all("telemetry").ok()?;
+            let file = File::create("telemetry/ek9_telemetry.csv").ok()?;
+            let mut writer = BufWriter::new(file);
+            writeln!(writer, "time_s,frame,speed_mps,vx_mps,vy_mps,yaw_rad,yaw_rate_rps,ax_mps2,ay_mps2,steer_rad,gear,engine_rpm,engine_torque_nm,fl_omega,fr_omega,rl_omega,rr_omega,fl_slip_ratio,fr_slip_ratio,rl_slip_ratio,rr_slip_ratio,fl_slip_angle,fr_slip_angle,rl_slip_angle,rr_slip_angle,fl_normal_n,fr_normal_n,rl_normal_n,rr_normal_n,fl_suspension_m,fr_suspension_m,rl_suspension_m,rr_suspension_m") .ok()?;
+            Some(writer)
+        })();
+        Self { writer, accumulator: 0.0, frame: 0 }
     }
 }
 
 #[derive(Component)]
 struct WheelVisual {
     base_rotation: Quat,
-    front: bool,
+    wheel_index: usize,
 }
 
 const HONDA_MODEL: &str = "honda-civic-ek9.glb";
@@ -65,12 +70,14 @@ fn main() {
             }),
             ..default()
         }))
+        .init_resource::<TelemetryLog>()
         .add_systems(Startup, setup)
         .add_systems(Update, (
             update_loading_screen,
             discover_wheel_nodes,
             drive_car,
             animate_wheels,
+            record_telemetry,
             follow_camera,
         ).chain())
         .run();
@@ -238,13 +245,15 @@ fn discover_wheel_nodes(
 ) {
     for (entity, name, transform) in &query {
         let n = name.as_str();
-        let is_wheel_part = ["_LF_", "_RF_", "_LR_", "_RR_"]
-            .iter()
-            .any(|suffix| n.contains(suffix));
-        if is_wheel_part {
+        let wheel_index = if n.contains("_LF_") { Some(0) }
+            else if n.contains("_RF_") { Some(1) }
+            else if n.contains("_LR_") { Some(2) }
+            else if n.contains("_RR_") { Some(3) }
+            else { None };
+        if let Some(wheel_index) = wheel_index {
             commands.entity(entity).insert(WheelVisual {
                 base_rotation: transform.rotation,
-                front: n.contains("_LF_") || n.contains("_RF_"),
+                wheel_index,
             });
         }
     }
@@ -256,88 +265,47 @@ fn drive_car(
     mut car: Query<(&mut Transform, &mut VehicleMotion), With<PlayerCar>>,
 ) {
     let Ok((mut transform, mut motion)) = car.single_mut() else { return; };
-    let dt = time.delta_secs().min(0.033);
+    let frame_dt = time.delta_secs().min(0.05);
+    if frame_dt <= 0.0 { return; }
 
-    let throttle = (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) as i32 as f32
-        - (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) as i32 as f32;
-    let steer_input = (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i32 as f32
-        - (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i32 as f32;
+    let throttle = (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) as u8 as f32;
+    let brake = (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) as u8 as f32;
+    let steer = (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i8 as f32
+        - (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i8 as f32;
 
-    // Engine, braking and rolling resistance.
-    let acceleration = if throttle < -0.5 && motion.speed > 1.0 {
-        -27.0
-    } else {
-        throttle * 10.5
-    };
-    motion.speed += acceleration * dt;
-    if throttle.abs() < 0.01 {
-        motion.speed *= 1.0 - 0.42 * dt;
+    let steps = (frame_dt * 120.0).ceil().max(1.0) as usize;
+    let dt = frame_dt / steps as f32;
+    for _ in 0..steps {
+        let yaw = motion.state.yaw;
+        let rotation = Quat::from_rotation_y(yaw);
+        let offsets = [
+            Vec3::new(-WHEEL_X, 0.0, -WHEEL_Z),
+            Vec3::new(WHEEL_X, 0.0, -WHEEL_Z),
+            Vec3::new(-WHEEL_X, 0.0, WHEEL_Z),
+            Vec3::new(WHEEL_X, 0.0, WHEEL_Z),
+        ];
+        let mut heights = [0.0_f32; 4];
+        for i in 0..4 {
+            let contact = transform.translation + rotation * offsets[i];
+            heights[i] = road_sample(contact).0;
+        }
+        vehicle::step(
+            &mut motion.state,
+            vehicle::DriverInput { throttle, brake, steering: steer },
+            heights,
+            dt,
+        );
+        transform.translation.x += motion.state.velocity.x * dt;
+        transform.translation.z += motion.state.velocity.z * dt;
+        let average_road = heights.iter().sum::<f32>() * 0.25;
+        transform.translation.y = average_road - MODEL_BOTTOM + motion.state.heave + 0.012;
+        transform.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            motion.state.yaw,
+            motion.state.pitch,
+            motion.state.roll,
+        );
     }
-    motion.speed = motion.speed.clamp(-7.0, 52.0);
-
-    let steer_target = steer_input * 0.52;
-    motion.steering_angle += (steer_target - motion.steering_angle) * (dt * 8.0).min(1.0);
-
-    // Bicycle-model yaw rate with a speed-sensitive steering response.
-    let yaw_rate = (motion.speed / CAR_WHEELBASE) * motion.steering_angle.tan();
-    transform.rotate_y(yaw_rate * dt);
-
-    let forward = transform.forward();
-    let right = transform.right();
-    transform.translation += forward * motion.speed * dt;
-
-    // Keep the car on the actual generated road profile using four wheel contact samples.
-    // Spring/damper response gives visible body movement instead of allowing the chassis to fall.
-    let mut heights = [0.0_f32; 4];
-    let offsets = [
-        Vec3::new(-WHEEL_X, 0.0, -WHEEL_Z),
-        Vec3::new(WHEEL_X, 0.0, -WHEEL_Z),
-        Vec3::new(-WHEEL_X, 0.0, WHEEL_Z),
-        Vec3::new(WHEEL_X, 0.0, WHEEL_Z),
-    ];
-    let mut lateral = 0.0;
-    for (idx, offset) in offsets.iter().enumerate() {
-        let wheel_world = transform.translation + transform.rotation * *offset;
-        let (height, _, side) = road_sample(wheel_world);
-        heights[idx] = height;
-        lateral += side;
-    }
-    let average_road = heights.iter().sum::<f32>() * 0.25;
-    let target_y = average_road - MODEL_BOTTOM + 0.012;
-    let spring_accel = (target_y - transform.translation.y) * 48.0
-        - motion.vertical_speed * 13.0;
-    motion.vertical_speed += spring_accel * dt;
-    transform.translation.y += motion.vertical_speed * dt;
-
-    // Pitch and roll react to slope and cornering, with damping.
-    let front_height = (heights[0] + heights[1]) * 0.5;
-    let rear_height = (heights[2] + heights[3]) * 0.5;
-    let target_pitch = ((front_height - rear_height) / CAR_WHEELBASE).atan() * 0.75;
-    let corner_force = (motion.speed * yaw_rate / 9.81).clamp(-0.65, 0.65);
-    let target_roll = -corner_force * 0.12;
-    motion.suspension_pitch += (target_pitch - motion.suspension_pitch) * (dt * 5.0).min(1.0);
-    motion.suspension_roll += (target_roll - motion.suspension_roll) * (dt * 6.0).min(1.0);
-
-    let yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
-    transform.rotation = Quat::from_euler(
-        EulerRot::YXZ,
-        yaw,
-        motion.suspension_pitch,
-        motion.suspension_roll,
-    );
-
-    // Softly pull the car toward the road centre if it drifts beyond the usable surface.
-    let (_, tangent, _) = road_sample(transform.translation);
-    let road_right = Vec3::new(-tangent.z, 0.0, tangent.x);
-    let (_, _, side_offset) = road_sample(transform.translation);
-    if side_offset.abs() > ROAD_HALF_WIDTH - 1.15 {
-        let correction = (side_offset.abs() - (ROAD_HALF_WIDTH - 1.15)).min(1.5);
-        transform.translation -= road_right * side_offset.signum() * correction * dt * 2.0;
-        motion.speed *= 1.0 - 0.65 * dt;
-    }
-
-    motion.wheel_spin += motion.speed * dt / 0.31;
-    let _ = right;
 }
 
 fn animate_wheels(
@@ -346,10 +314,41 @@ fn animate_wheels(
 ) {
     let Ok(motion) = car.single() else { return; };
     for (wheel, mut transform) in &mut wheels {
-        let steer = if wheel.front { motion.steering_angle } else { 0.0 };
+        let data = motion.state.wheels[wheel.wheel_index];
         transform.rotation = wheel.base_rotation
-            * Quat::from_rotation_y(steer)
-            * Quat::from_rotation_x(motion.wheel_spin);
+            * Quat::from_rotation_y(data.steer_angle)
+            * Quat::from_rotation_x(data.rotation_angle);
+    }
+}
+
+fn record_telemetry(
+    time: Res<Time>,
+    car: Query<&VehicleMotion, With<PlayerCar>>,
+    mut log: ResMut<TelemetryLog>,
+) {
+    let Ok(motion) = car.single() else { return; };
+    log.accumulator += time.delta_secs();
+    if log.accumulator < 0.01 { return; }
+    log.accumulator %= 0.01;
+    log.frame += 1;
+    let s = &motion.state;
+    let speed = s.velocity.length();
+    let vx = s.velocity.dot(Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos()));
+    let vy = s.velocity.dot(Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin()));
+    let w = &s.wheels;
+    if let Some(writer) = log.writer.as_mut() {
+        let _ = writeln!(writer,
+            "{:.4},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{:.6},{},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.2},{:.2},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5}",
+            time.elapsed_secs(), log.frame, speed, vx, vy, s.yaw, s.yaw_rate,
+            s.longitudinal_accel, s.lateral_accel, s.steering_angle, s.gear + 1,
+            s.engine_rpm, s.engine_torque_nm,
+            w[0].omega, w[1].omega, w[2].omega, w[3].omega,
+            w[0].slip_ratio, w[1].slip_ratio, w[2].slip_ratio, w[3].slip_ratio,
+            w[0].slip_angle, w[1].slip_angle, w[2].slip_angle, w[3].slip_angle,
+            w[0].normal_load, w[1].normal_load, w[2].normal_load, w[3].normal_load,
+            w[0].suspension_travel, w[1].suspension_travel, w[2].suspension_travel, w[3].suspension_travel,
+        );
+        let _ = writer.flush();
     }
 }
 
