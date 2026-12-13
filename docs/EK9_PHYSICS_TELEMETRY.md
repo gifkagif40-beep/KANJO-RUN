@@ -74,3 +74,38 @@ For every test, retain raw reference data, simulator CSV, a plot overlay, error 
 ## Current implementation warning
 
 The current `src/main.rs` uses direct `Transform` translation, a bicycle-model yaw approximation, a single averaged vertical spring, and name-substring-based wheel discovery. It does not yet implement a four-wheel rigid-body chassis, independent suspension, tire contact forces, drivetrain simulation, or telemetry capture. These must be replaced, not tuned around.
+
+
+## Publicly sourced calibration inputs (13 December 2026)
+
+The following values can be used as initial constraints. They are not raw synchronized driving telemetry and must not be presented as such.
+
+### Engine reference curve anchors
+A Spoon Sports distributor page lists stock B16B output as 185 PS at 8,200 rpm and 160 N m at 7,500 rpm. These are peak anchors, not a complete dynamometer curve. Until a trustworthy full stock dyno trace is found, the engine map must interpolate conservatively and be marked estimated. Source: https://www.gaijin-garage.com/products_EK9.html
+
+### Spring-rate starting values
+The same Spoon distributor page lists standard spring rates as 3.6 kgf/mm front and 2.0 kgf/mm rear (the page contrasts these with an aftermarket Spoon spring set). Converted:
+- Front: 3.6 kgf/mm = approximately 35.3 kN/m.
+- Rear: 2.0 kgf/mm = approximately 19.6 kN/m.
+
+These appear to be spring rates, not wheel rates. Do not apply them directly at the tire contact patch without motion ratios, and do not invent damper coefficients from them. Treat as provisional secondary-source values pending confirmation from a Honda service manual or direct spring test. Source: https://www.gaijin-garage.com/products_EK9.html
+
+### Period tyre geometry
+The Bridgestone Pattern Digest lists 195/55 R15 dimensions including 595 mm nominal overall diameter and 1,814 mm nominal circumference for this size. These are catalogue dimensions, not loaded rolling radius under vehicle load. A simple unloaded geometric radius is 0.2975 m; actual effective rolling radius must be calibrated against measured wheel speed and ground speed. Source: https://www.allseasonsbanden.nl/media/bridgestone/bestanden/bridgestonedatabook.pdf
+
+### Chassis and suspension architecture
+Honda's period EK9 brochure describes double-wishbone suspension at all four corners and notes chassis tuning including rear stabilizer, spring rates and damper damping. Honda parts catalogues independently list front/rear dampers, lower arms and stabilizer components. These establish architecture and parts, but do not disclose the full kinematic hardpoints or damper force-velocity curves.
+Sources:
+- https://www.nengun.com/oem/honda/civic-type-r-ek9/civic-type-r-october-1997-brochure
+- https://partsouq.com/en/catalog/genuine/vehicle?c=Honda&cid=570&q=EK9-1103116
+- https://partsouq.com/en/catalog/genuine/vehicle?c=Honda&cid=570&q=EK9-1004944
+
+### What is still missing online
+No reliable, open, downloadable, synchronized EK9 data logger file was identified in this search for:
+- four individual wheel speeds and wheel loads;
+- steering angle against yaw rate and lateral acceleration;
+- four-corner suspension displacement and damper velocity;
+- stock RE010 lateral/longitudinal force curves over slip angle, slip ratio, load, pressure and temperature;
+- EK9-specific coastdown drag, aerodynamic lift, yaw/pitch inertia and center-of-gravity coordinates.
+
+Do not substitute telemetry from a different Civic generation, a modified race car, or an unrelated tyre compound as if it were stock EK9 data. Where such data is used for development, label it as a proxy and keep its parameters separate from the stock baseline.
