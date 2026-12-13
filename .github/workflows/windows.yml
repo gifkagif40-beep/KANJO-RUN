@@ -1,12 +1,10 @@
 name: Build Windows EXE with Honda
 
 on:
-  workflow_dispatch:
-    inputs:
-      honda_model_url:
-        description: "One-time direct-download URL for honda-civic-ek9.glb"
-        required: true
-        type: string
+  push:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
 
 permissions:
   contents: read
@@ -24,7 +22,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path assets | Out-Null
           $model = 'assets/honda-civic-ek9.glb'
-          Invoke-WebRequest -Uri $env:HONDA_MODEL_URL -OutFile $model
+          Invoke-WebRequest -Uri 'https://ucace946955956ba8f9a32dc0bc5.dl.dropboxusercontent.com/cd/0/get/DNsoqY1YaumnZdwjliUFIXhBVNXVT3TIKefghCkMKPlLweHhrSMXIp11TqG1reXoJwyZGWSD_mNc6YJRmss64Rz3Aem4CJNo6q7SYL8C5gv45PsQmOV6mqRYex2y2Lo6V_PS7dgR4Hw-Dgb-_z7w9KiIbECn9pBTywuwa3fp7VSAJA/file?c_luid=b4df7db8' -OutFile $model
           $bytes = [System.IO.File]::ReadAllBytes($model)
           if ($bytes.Length -lt 1000000) { throw "Honda GLB is unexpectedly small ($($bytes.Length) bytes)." }
           $magic = [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4)
