@@ -104,12 +104,11 @@ struct WheelLocation {
     x: f32,
     z: f32,
     front: bool,
-    left: bool,
 }
 
 const WHEEL_LOCATIONS: [WheelLocation; 4] = [
-    WheelLocation { x: -0.74, z: -1.048, front: true, left: true },
-    WheelLocation { x:  0.74, z: -1.31, front: true, left: false },
+    WheelLocation { x: -0.74, z: -1.048, front: true },
+    WheelLocation { x:  0.74, z: -1.31, front: true },
     WheelLocation { x: -0.74, z:  1.572, front: false, left: true },
     WheelLocation { x:  0.74, z:  1.31, front: false, left: false },
 ];
@@ -174,7 +173,6 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     let forward = Vec3::new(-state.yaw.sin(), 0.0, -state.yaw.cos());
     let right = Vec3::new(state.yaw.cos(), 0.0, -state.yaw.sin());
     let speed = state.velocity.dot(forward);
-    let side_speed = state.velocity.dot(right);
     let speed_abs = state.velocity.length();
 
     // Sequential 5-speed gearbox with a small shift cut. Gear ratios and final drive
@@ -207,9 +205,16 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     let mut vertical_moment_roll = 0.0_f32;
     let mut pitch_moment_from_traction = 0.0_f32;
     let mut roll_moment_from_cornering = 0.0_f32;
-    let valid_heights: Vec<f32> = road_heights.iter().copied().filter(|h| h.is_finite()).collect();
-    let avg_road = if valid_heights.is_empty() { 0.0 } else {
-        valid_heights.iter().sum::<f32>() / valid_heights.len() as f32
+    let mut valid_height_sum = 0.0_f32;
+    let mut valid_height_count = 0_u32;
+    for height in road_heights {
+        if height.is_finite() {
+            valid_height_sum += height;
+            valid_height_count += 1;
+        }
+    }
+    let avg_road = if valid_height_count == 0 { 0.0 } else {
+        valid_height_sum / valid_height_count as f32
     };
 
     for i in 0..4 {
