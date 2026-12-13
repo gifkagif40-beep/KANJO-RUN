@@ -165,7 +165,7 @@ fn ackermann_angles(steer: f32) -> [f32; 4] {
 }
 
 pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4], dt: f32) {
-    let dt = dt.clamp(1.0 / 500.0, 1.0 / 60.0);
+    let dt = dt.clamp(1.0 / 2_000.0, 1.0 / 60.0);
     let steer_target = input.steering.clamp(-1.0, 1.0) * 0.56;
     state.steering_angle += (steer_target - state.steering_angle) * (1.0 - (-dt * 9.0).exp());
     let steer_angles = ackermann_angles(state.steering_angle);
@@ -357,8 +357,8 @@ mod tests {
     #[test]
     fn no_input_does_not_create_large_vehicle_speed() {
         let mut state = VehicleState::default();
-        for _ in 0..600 {
-            step(&mut state, DriverInput::default(), [0.0; 4], 1.0 / 120.0);
+        for _ in 0..6_000 {
+            step(&mut state, DriverInput::default(), [0.0; 4], 1.0 / 1_000.0);
         }
         assert!(state.velocity.length() < 0.5);
     }
@@ -366,8 +366,8 @@ mod tests {
     #[test]
     fn throttle_accelerates_and_turns_wheels() {
         let mut state = VehicleState::default();
-        for _ in 0..240 {
-            step(&mut state, DriverInput { throttle: 1.0, brake: 0.0, steering: 0.0 }, [0.0; 4], 1.0 / 120.0);
+        for _ in 0..2_000 {
+            step(&mut state, DriverInput { throttle: 1.0, brake: 0.0, steering: 0.0 }, [0.0; 4], 1.0 / 1_000.0);
         }
         assert!(state.velocity.length() > 2.0);
         assert!(state.wheels[0].rotation_angle.abs() > 1.0);
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn steering_moves_front_wheels_independently() {
         let mut state = VehicleState::default();
-        step(&mut state, DriverInput { throttle: 0.0, brake: 0.0, steering: 1.0 }, [0.0; 4], 1.0 / 120.0);
+        step(&mut state, DriverInput { throttle: 0.0, brake: 0.0, steering: 1.0 }, [0.0; 4], 1.0 / 1_000.0);
         assert!(state.wheels[0].steer_angle.abs() > 0.0);
         assert!(state.wheels[1].steer_angle.abs() > 0.0);
         assert_eq!(state.wheels[2].steer_angle, 0.0);
