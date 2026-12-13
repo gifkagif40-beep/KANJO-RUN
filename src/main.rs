@@ -298,11 +298,18 @@ fn drive_car(
         );
         transform.translation.x += motion.state.velocity.x * dt;
         transform.translation.z += motion.state.velocity.z * dt;
-        let valid_heights: Vec<f32> = heights.iter().copied().filter(|h| h.is_finite()).collect();
-        let average_road = if valid_heights.is_empty() {
+        let mut valid_height_sum = 0.0_f32;
+        let mut valid_height_count = 0_u32;
+        for height in heights {
+            if height.is_finite() {
+                valid_height_sum += height;
+                valid_height_count += 1;
+            }
+        }
+        let average_road = if valid_height_count == 0 {
             road_sample(transform.translation).0
         } else {
-            valid_heights.iter().sum::<f32>() / valid_heights.len() as f32
+            valid_height_sum / valid_height_count as f32
         };
         transform.translation.y = average_road - MODEL_BOTTOM + motion.state.heave + 0.012;
         transform.rotation = Quat::from_euler(
