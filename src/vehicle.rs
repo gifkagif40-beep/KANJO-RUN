@@ -108,9 +108,9 @@ struct WheelLocation {
 }
 
 const WHEEL_LOCATIONS: [WheelLocation; 4] = [
-    WheelLocation { x: -0.74, z: -1.31, front: true, left: true },
+    WheelLocation { x: -0.74, z: -1.048, front: true, left: true },
     WheelLocation { x:  0.74, z: -1.31, front: true, left: false },
-    WheelLocation { x: -0.74, z:  1.31, front: false, left: true },
+    WheelLocation { x: -0.74, z:  1.572, front: false, left: true },
     WheelLocation { x:  0.74, z:  1.31, front: false, left: false },
 ];
 
@@ -205,6 +205,8 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     let mut total_normal = 0.0_f32;
     let mut vertical_moment_pitch = 0.0_f32;
     let mut vertical_moment_roll = 0.0_f32;
+    let mut pitch_moment_from_traction = 0.0_f32;
+    let mut roll_moment_from_cornering = 0.0_f32;
     let avg_road = road_heights.iter().sum::<f32>() * 0.25;
 
     for i in 0..4 {
@@ -260,6 +262,8 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
         let force_right = force_world.dot(right);
         let force_forward = force_world.dot(forward);
         yaw_moment += loc.z * force_right + loc.x * force_forward;
+        pitch_moment_from_traction += CG_HEIGHT_M * force_forward;
+        roll_moment_from_cornering -= CG_HEIGHT_M * force_right;
 
         let drive_torque = if loc.front { drive_force_per_front * WHEEL_RADIUS_M } else { 0.0 };
         let brake_torque = input.brake.clamp(0.0, 1.0) * 1_450.0;
@@ -291,10 +295,10 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     // Four independent spring/damper forces drive heave, pitch and roll.
     state.heave_rate += (total_normal / MASS_KG - 9.81) * dt;
     state.heave += state.heave_rate * dt;
-    state.pitch_rate += (vertical_moment_pitch / PITCH_INERTIA
+    state.pitch_rate += ((vertical_moment_pitch + pitch_moment_from_traction) / PITCH_INERTIA
         - state.pitch * 5.0 - state.pitch_rate * 2.2) * dt;
     state.pitch += state.pitch_rate * dt;
-    state.roll_rate += (vertical_moment_roll / ROLL_INERTIA
+    state.roll_rate += ((vertical_moment_roll + roll_moment_from_cornering) / ROLL_INERTIA
         - state.roll * 8.0 - state.roll_rate * 2.8) * dt;
     state.roll += state.roll_rate * dt;
 
