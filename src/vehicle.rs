@@ -41,6 +41,7 @@ impl Default for DriverInput {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WheelTelemetry {
     pub omega: f32,
+    pub rotation_angle: f32,
     pub slip_ratio: f32,
     pub slip_angle: f32,
     pub normal_load: f32,
@@ -148,16 +149,20 @@ fn fiala_lateral_force(slip_angle: f32, load: f32, mu: f32) -> f32 {
 
 fn ackermann_angles(steer: f32) -> [f32; 4] {
     if steer.abs() < 0.0001 { return [0.0; 4]; }
-    let radius = WHEELBASE_M / steer.tan();
-    let left = WHEELBASE_M / (radius - TRACK_M * 0.5).abs().max(0.1);
-    let right = WHEELBASE_M / (radius + TRACK_M * 0.5).abs().max(0.1);
-    let sign = steer.signum();
-    let (left_angle, right_angle) = if radius > 0.0 {
-        (left.atan() * sign, right.atan() * sign)
+    let radius = WHEELBASE_M / steer.tan().abs().max(0.0001);
+    let half_track = TRACK_M * 0.5;
+    let (left, right) = if steer > 0.0 {
+        (
+            (WHEELBASE_M / (radius + half_track)).atan(),
+            (WHEELBASE_M / (radius - half_track).max(0.1)).atan(),
+        )
     } else {
-        (right.atan() * sign, left.atan() * sign)
+        (
+            -(WHEELBASE_M / (radius - half_track).max(0.1)).atan(),
+            -(WHEELBASE_M / (radius + half_track)).atan(),
+        )
     };
-    [left_angle, right_angle, 0.0, 0.0]
+    [left, right, 0.0, 0.0]
 }
 
 pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4], dt: f32) {
@@ -262,6 +267,7 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
         let angular_accel = (drive_torque - fx * WHEEL_RADIUS_M - brake_torque * brake_sign)
             / WHEEL_INERTIA;
         wheel.omega += angular_accel * dt;
+        wheel.rotation_angle += wheel.omega * dt;
         if wheel.omega.abs() < 0.5 && input.brake > 0.05 { wheel.omega = 0.0; }
 
         total_normal += normal;
