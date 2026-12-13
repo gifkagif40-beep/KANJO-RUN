@@ -107,10 +107,10 @@ struct WheelLocation {
 }
 
 const WHEEL_LOCATIONS: [WheelLocation; 4] = [
-    WheelLocation { x: -0.74, z: -1.048, front: true },
+    WheelLocation { x: -0.74, z: -1.31, front: true },
     WheelLocation { x:  0.74, z: -1.31, front: true },
-    WheelLocation { x: -0.74, z:  1.572, front: false, left: true },
-    WheelLocation { x:  0.74, z:  1.31, front: false, left: false },
+    WheelLocation { x: -0.74, z:  1.31, front: false },
+    WheelLocation { x:  0.74, z:  1.31, front: false },
 ];
 
 fn engine_torque(rpm: f32) -> f32 {
