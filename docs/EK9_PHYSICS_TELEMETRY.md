@@ -71,9 +71,24 @@ For every test, retain raw reference data, simulator CSV, a plot overlay, error 
 - Energy, momentum and force signs are covered by automated unit tests; fixed-step replay must be deterministic within defined tolerances.
 - No "realistic/validated" claim until reference telemetry is available and the comparisons pass.
 
-## Current implementation warning
+## First implementation now in the physics branch
 
-The current `src/main.rs` uses direct `Transform` translation, a bicycle-model yaw approximation, a single averaged vertical spring, and name-substring-based wheel discovery. It does not yet implement a four-wheel rigid-body chassis, independent suspension, tire contact forces, drivetrain simulation, or telemetry capture. These must be replaced, not tuned around.
+The branch now contains `src/vehicle.rs`, integrated into the Bevy driving loop:
+- Four individual wheel contact calculations, wheel angular speeds and spin angles.
+- Front-wheel steering with Ackermann left/right angles.
+- Front-wheel-drive torque through the published 5-speed ratios and 4.400 final drive; simplified automatic shifting is used because the prototype currently has no manual gear/clutch controls.
+- A Fiala brush-model lateral tyre force, longitudinal slip stiffness, and a combined-slip friction circle.
+- Four separate spring/damper calculations, normal loads, suspension travel, heave, pitch and roll response.
+- Aerodynamic drag and rolling resistance.
+- Track-edge contact loss rather than an invisible force pulling the car back to the road centre.
+- CSV telemetry at approximately 100 Hz in `telemetry/ek9_telemetry.csv`, including speed, accelerations, yaw, steering, engine state, four wheel speeds/slips/loads and suspension travel.
+- Unit tests for static spring load balance, tyre friction bound, engine peak torque anchor, zero-input stability, throttle-driven wheel spin and front-wheel steering.
+
+## Important limits of this first implementation
+
+This is a custom four-wheel vehicle-dynamics approximation, not a fully validated EK9 digital twin. The spring rates are secondary-source values; damper coefficients, front weight distribution, CG height, yaw/pitch/roll inertias, tire friction and stiffness, drag area, rolling resistance, and the intermediate B16B torque curve are provisional estimates. The model uses a Fiala brush tyre approximation, not measured RE010 Pacejka coefficients. Suspension is represented as four independent vertical spring/damper corners; it does not yet solve the EK9 double-wishbone hardpoint kinematics, camber gain, toe curves, anti-dive/anti-squat, bushing compliance, or anti-roll bar torsion explicitly. The driveline does not yet model clutch dynamics, engine inertia, gear synchronizers, or the helical LSD torque-bias map.
+
+The next calibration pass must use published or measured EK9-specific values where available, then compare acceleration, braking, skidpad, step-steer and bump responses. The game must not be described as "indistinguishable from real life" until those comparisons pass. The current CI job is intended to run the physics unit tests and produce a Windows executable; successful compilation alone is not vehicle validation.
 
 
 ## Publicly sourced calibration inputs (13 December 2026)
