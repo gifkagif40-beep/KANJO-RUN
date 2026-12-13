@@ -273,7 +273,7 @@ fn drive_car(
     let steer = (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i8 as f32
         - (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i8 as f32;
 
-    let steps = (frame_dt * 120.0).ceil().max(1.0) as usize;
+    let steps = (frame_dt * 1_000.0).ceil().max(1.0) as usize;
     let dt = frame_dt / steps as f32;
     for _ in 0..steps {
         let yaw = motion.state.yaw;
