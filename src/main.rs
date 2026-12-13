@@ -7,6 +7,13 @@ struct PlayerCar;
 struct FollowCamera;
 
 #[derive(Component)]
+struct LoadingScreen;
+#[derive(Component)]
+struct LoadingBar;
+#[derive(Resource)]
+struct HondaAssetLoading(Handle<WorldAsset>);
+
+#[derive(Component)]
 struct VehicleMotion {
     speed: f32,
     vertical_speed: f32,
@@ -60,6 +67,7 @@ fn main() {
         }))
         .add_systems(Startup, setup)
         .add_systems(Update, (
+            update_loading_screen,
             discover_wheel_nodes,
             drive_car,
             animate_wheels,
@@ -161,6 +169,8 @@ fn setup(
     // The source GLB has separate named wheel/rim/brake nodes at the four real wheel hubs.
     let honda_scene: Handle<WorldAsset> =
         asset_server.load(GltfAssetLabel::Scene(0).from_asset(HONDA_MODEL));
+    commands.insert_resource(HondaAssetLoading(honda_scene.clone()));
+    spawn_loading_screen(&mut commands);
     commands.spawn((
         PlayerCar,
         VehicleMotion::default(),
@@ -358,3 +368,66 @@ fn follow_camera(
 // suspension and wheel animation build trigger
 
 // Rebuild after Bevy 0.20 lighting API correction.
+
+
+fn spawn_loading_screen(commands: &mut Commands) {
+    commands.spawn((
+        LoadingScreen,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0), right: Val::Px(0.0),
+            top: Val::Px(0.0), bottom: Val::Px(0.0),
+            width: Val::Percent(100.0), height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: Val::Px(18.0),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.012, 0.018, 0.032)),
+        ZIndex(100),
+    )).with_children(|root| {
+        root.spawn((
+            Text::new("KANJO RUN"),
+            TextFont { font_size: 58.0, ..default() },
+            TextColor(Color::srgb(0.92, 0.95, 1.0)),
+        ));
+        root.spawn((
+            Text::new("HONDA CIVIC EK9  /  TOUGE PROJECT"),
+            TextFont { font_size: 15.0, ..default() },
+            TextColor(Color::srgb(0.35, 0.72, 0.95)),
+        ));
+        root.spawn((
+            Node { width: Val::Px(380.0), height: Val::Px(3.0),
+                margin: UiRect::top(Val::Px(20.0)), ..default() },
+            BackgroundColor(Color::srgb(0.15, 0.19, 0.25)),
+        )).with_children(|track| {
+            track.spawn((
+                LoadingBar,
+                Node { width: Val::Percent(28.0), height: Val::Percent(100.0), ..default() },
+                BackgroundColor(Color::srgb(0.22, 0.68, 0.96)),
+            ));
+        });
+        root.spawn((
+            Text::new("LOADING ASSETS  •  PLEASE WAIT"),
+            TextFont { font_size: 12.0, ..default() },
+            TextColor(Color::srgb(0.55, 0.61, 0.70)),
+        ));
+    });
+}
+
+fn update_loading_screen(
+    time: Res<Time>,
+    asset_server: Res<AssetServer>,
+    loading: Res<HondaAssetLoading>,
+    mut commands: Commands,
+    screen: Query<Entity, With<LoadingScreen>>,
+    mut bars: Query<&mut Node, With<LoadingBar>>,
+) {
+    if asset_server.is_loaded_with_dependencies(loading.0.id()) {
+        for entity in &screen { commands.entity(entity).despawn(); }
+        return;
+    }
+    let phase = (time.elapsed_secs() * 0.72).sin() * 0.5 + 0.5;
+    for mut node in &mut bars { node.width = Val::Percent(24.0 + phase * 54.0); }
+}
