@@ -331,6 +331,7 @@ fn record_telemetry(
     if log.accumulator < 0.01 { return; }
     log.accumulator %= 0.01;
     log.frame += 1;
+    let frame = log.frame;
     let s = &motion.state;
     let speed = s.velocity.length();
     let vx = s.velocity.dot(Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos()));
@@ -339,7 +340,7 @@ fn record_telemetry(
     if let Some(writer) = log.writer.as_mut() {
         let _ = writeln!(writer,
             "{:.4},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{:.6},{},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.2},{:.2},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5}",
-            time.elapsed_secs(), log.frame, speed, vx, vy, s.yaw, s.yaw_rate,
+            time.elapsed_secs(), frame, speed, vx, vy, s.yaw, s.yaw_rate,
             s.longitudinal_accel, s.lateral_accel, s.steering_angle, s.gear + 1,
             s.engine_rpm, s.engine_torque_nm,
             w[0].omega, w[1].omega, w[2].omega, w[3].omega,
