@@ -283,7 +283,7 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
         let force_forward = force_world.dot(forward);
         yaw_moment += loc.z * force_right + loc.x * force_forward;
         pitch_moment_from_traction += CG_HEIGHT_M * force_forward;
-        roll_moment_from_cornering -= CG_HEIGHT_M * force_right;
+        roll_moment_from_cornering += CG_HEIGHT_M * force_right;
 
         let drive_torque = if loc.front { drive_force_per_front * WHEEL_RADIUS_M } else { 0.0 };
         let brake_torque = input.brake.clamp(0.0, 1.0) * 1_450.0;
