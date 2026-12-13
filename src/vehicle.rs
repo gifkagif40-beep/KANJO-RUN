@@ -346,6 +346,16 @@ mod tests {
     }
 
     #[test]
+    fn static_axle_loads_balance_about_estimated_center_of_gravity() {
+        let front_per_wheel = MASS_KG * 9.81 * FRONT_WEIGHT * 0.5;
+        let rear_per_wheel = MASS_KG * 9.81 * (1.0 - FRONT_WEIGHT) * 0.5;
+        let pitch_moment = 2.0 * WHEEL_LOCATIONS[0].z * front_per_wheel
+            + 2.0 * WHEEL_LOCATIONS[2].z * rear_per_wheel;
+        assert!(pitch_moment.abs() < 0.1, "static pitch moment was {pitch_moment}");
+        assert!((WHEEL_LOCATIONS[2].z - WHEEL_LOCATIONS[0].z - WHEELBASE_M).abs() < 0.001);
+    }
+
+    #[test]
     fn tire_force_never_exceeds_friction_limit() {
         let load = MASS_KG * 9.81 / 4.0;
         let force = fiala_lateral_force(1.2, load, TIRE_MU_DRY);
