@@ -431,3 +431,5 @@ fn update_loading_screen(
     let phase = (time.elapsed_secs() * 0.72).sin() * 0.5 + 0.5;
     for mut node in &mut bars { node.width = Val::Percent(24.0 + phase * 54.0); }
 }
+
+// Loading screen build trigger.
