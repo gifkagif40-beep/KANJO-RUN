@@ -207,11 +207,26 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     let mut vertical_moment_roll = 0.0_f32;
     let mut pitch_moment_from_traction = 0.0_f32;
     let mut roll_moment_from_cornering = 0.0_f32;
-    let avg_road = road_heights.iter().sum::<f32>() * 0.25;
+    let valid_heights: Vec<f32> = road_heights.iter().copied().filter(|h| h.is_finite()).collect();
+    let avg_road = if valid_heights.is_empty() { 0.0 } else {
+        valid_heights.iter().sum::<f32>() / valid_heights.len() as f32
+    };
 
     for i in 0..4 {
         let loc = WHEEL_LOCATIONS[i];
         let base_load = if loc.front { static_front } else { static_rear };
+        if !road_heights[i].is_finite() {
+            let wheel = &mut state.wheels[i];
+            wheel.normal_load = 0.0;
+            wheel.suspension_travel = -(base_load / if loc.front { FRONT_SPRING_N_M } else { REAR_SPRING_N_M });
+            wheel.damper_velocity = 0.0;
+            wheel.longitudinal_force = 0.0;
+            wheel.lateral_force = 0.0;
+            wheel.steer_angle = steer_angles[i];
+            wheel.omega *= (-dt * 0.08).exp();
+            wheel.rotation_angle += wheel.omega * dt;
+            continue;
+        }
         let body_vertical_at_wheel = state.heave
             + state.pitch * (-loc.z)
             + state.roll * loc.x;
@@ -341,5 +356,26 @@ mod tests {
             step(&mut state, DriverInput::default(), [0.0; 4], 1.0 / 120.0);
         }
         assert!(state.velocity.length() < 0.5);
+    }
+
+    #[test]
+    fn throttle_accelerates_and_turns_wheels() {
+        let mut state = VehicleState::default();
+        for _ in 0..240 {
+            step(&mut state, DriverInput { throttle: 1.0, brake: 0.0, steering: 0.0 }, [0.0; 4], 1.0 / 120.0);
+        }
+        assert!(state.velocity.length() > 2.0);
+        assert!(state.wheels[0].rotation_angle.abs() > 1.0);
+        assert!(state.wheels[1].rotation_angle.abs() > 1.0);
+    }
+
+    #[test]
+    fn steering_moves_front_wheels_independently() {
+        let mut state = VehicleState::default();
+        step(&mut state, DriverInput { throttle: 0.0, brake: 0.0, steering: 1.0 }, [0.0; 4], 1.0 / 120.0);
+        assert!(state.wheels[0].steer_angle.abs() > 0.0);
+        assert!(state.wheels[1].steer_angle.abs() > 0.0);
+        assert_eq!(state.wheels[2].steer_angle, 0.0);
+        assert_eq!(state.wheels[3].steer_angle, 0.0);
     }
 }
