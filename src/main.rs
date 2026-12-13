@@ -287,7 +287,8 @@ fn drive_car(
         let mut heights = [0.0_f32; 4];
         for i in 0..4 {
             let contact = transform.translation + rotation * offsets[i];
-            heights[i] = road_sample(contact).0;
+            let (height, _, lateral) = road_sample(contact);
+            heights[i] = if lateral.abs() <= ROAD_HALF_WIDTH - 0.05 { height } else { f32::NAN };
         }
         vehicle::step(
             &mut motion.state,
@@ -297,7 +298,12 @@ fn drive_car(
         );
         transform.translation.x += motion.state.velocity.x * dt;
         transform.translation.z += motion.state.velocity.z * dt;
-        let average_road = heights.iter().sum::<f32>() * 0.25;
+        let valid_heights: Vec<f32> = heights.iter().copied().filter(|h| h.is_finite()).collect();
+        let average_road = if valid_heights.is_empty() {
+            road_sample(transform.translation).0
+        } else {
+            valid_heights.iter().sum::<f32>() / valid_heights.len() as f32
+        };
         transform.translation.y = average_road - MODEL_BOTTOM + motion.state.heave + 0.012;
         transform.rotation = Quat::from_euler(
             EulerRot::YXZ,
