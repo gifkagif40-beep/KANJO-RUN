@@ -106,11 +106,14 @@ struct WheelLocation {
     front: bool,
 }
 
+// Longitudinal coordinates are measured from the estimated CG, not the
+// geometric midpoint: 60/40 static axle loads imply 1.048 m forward and
+// 1.572 m rearward of the CG, preserving the 2.620 m wheelbase.
 const WHEEL_LOCATIONS: [WheelLocation; 4] = [
-    WheelLocation { x: -0.74, z: -1.31, front: true },
-    WheelLocation { x:  0.74, z: -1.31, front: true },
-    WheelLocation { x: -0.74, z:  1.31, front: false },
-    WheelLocation { x:  0.74, z:  1.31, front: false },
+    WheelLocation { x: -0.74, z: -1.048, front: true },
+    WheelLocation { x:  0.74, z: -1.048, front: true },
+    WheelLocation { x: -0.74, z:  1.572, front: false },
+    WheelLocation { x:  0.74, z:  1.572, front: false },
 ];
 
 fn engine_torque(rpm: f32) -> f32 {
