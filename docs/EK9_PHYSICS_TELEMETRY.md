@@ -77,16 +77,17 @@ The branch now contains `src/vehicle.rs`, integrated into the Bevy driving loop:
 - Four individual wheel contact calculations, wheel angular speeds and spin angles.
 - Front-wheel steering with Ackermann left/right angles.
 - Front-wheel-drive torque through the published 5-speed ratios and 4.400 final drive; simplified automatic shifting is used because the prototype currently has no manual gear/clutch controls.
+- A first-order helical-LSD torque split that biases drive torque toward the slower front wheel. Honda confirms the helical torque-sensing differential, but does not publish its torque-bias ratio; the 2.0:1 value in this branch is explicitly an estimate and not a factory figure.
 - A Fiala brush-model lateral tyre force, longitudinal slip stiffness, and a combined-slip friction circle.
 - Four separate spring/damper calculations, normal loads, suspension travel, heave, pitch and roll response.
 - Aerodynamic drag and rolling resistance.
 - Track-edge contact loss rather than an invisible force pulling the car back to the road centre.
 - CSV telemetry at approximately 100 Hz in `telemetry/ek9_telemetry.csv`, including speed, accelerations, yaw, steering, engine state, four wheel speeds/slips/loads and suspension travel.
-- Unit tests for static spring load balance, tyre friction bound, engine peak torque anchor, zero-input stability, throttle-driven wheel spin and front-wheel steering.
+- Unit tests for static spring load balance, tyre friction bound, engine peak torque anchor, zero-input stability, throttle-driven wheel spin, front-wheel steering and the estimated LSD torque split.
 
 ## Important limits of this first implementation
 
-This is a custom four-wheel vehicle-dynamics approximation, not a fully validated EK9 digital twin. The spring rates are secondary-source values; damper coefficients, front weight distribution, CG height, yaw/pitch/roll inertias, tire friction and stiffness, drag area, rolling resistance, and the intermediate B16B torque curve are provisional estimates. The model uses a Fiala brush tyre approximation, not measured RE010 Pacejka coefficients. Suspension is represented as four independent vertical spring/damper corners; it does not yet solve the EK9 double-wishbone hardpoint kinematics, camber gain, toe curves, anti-dive/anti-squat, bushing compliance, or anti-roll bar torsion explicitly. The driveline does not yet model clutch dynamics, engine inertia, gear synchronizers, or the helical LSD torque-bias map.
+This is a custom four-wheel vehicle-dynamics approximation, not a fully validated EK9 digital twin. The spring rates are secondary-source values; damper coefficients, front weight distribution, CG height, yaw/pitch/roll inertias, tire friction and stiffness, drag area, rolling resistance, and the intermediate B16B torque curve are provisional estimates. The model uses a Fiala brush tyre approximation, not measured RE010 Pacejka coefficients. Suspension is represented as four independent vertical spring/damper corners; it does not yet solve the EK9 double-wishbone hardpoint kinematics, camber gain, toe curves, anti-dive/anti-squat, bushing compliance, or anti-roll bar torsion explicitly. The driveline does not yet model clutch dynamics, engine inertia, gear synchronizers, or a full helical LSD gear/contact model; the current torque split is only a simplified estimate.
 
 The next calibration pass must use published or measured EK9-specific values where available, then compare acceleration, braking, skidpad, step-steer and bump responses. The game must not be described as "indistinguishable from real life" until those comparisons pass. The current CI job is intended to run the physics unit tests and produce a Windows executable; successful compilation alone is not vehicle validation.
 
