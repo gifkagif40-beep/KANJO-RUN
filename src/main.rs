@@ -52,7 +52,6 @@ const ROAD_HALF_WIDTH: f32 = 4.5;
 const ROAD_THICKNESS: f32 = 0.22;
 const CAR_WHEELBASE: f32 = 2.62;
 const WHEEL_X: f32 = 0.74;
-const WHEEL_Z: f32 = 1.31;
 const MODEL_BOTTOM: f32 = -0.1264;
 
 fn main() {
@@ -279,11 +278,14 @@ fn drive_car(
     for step_index in 0..steps {
         let yaw = motion.state.yaw;
         let rotation = Quat::from_rotation_y(yaw);
+        // Match the physics model's CG-relative axle positions.
+        // Front axle is 1.048 m ahead of the estimated CG; rear axle is
+        // 1.572 m behind it, preserving the 2.620 m wheelbase and 60/40 balance.
         let offsets = [
-            Vec3::new(-WHEEL_X, 0.0, -WHEEL_Z),
-            Vec3::new(WHEEL_X, 0.0, -WHEEL_Z),
-            Vec3::new(-WHEEL_X, 0.0, WHEEL_Z),
-            Vec3::new(WHEEL_X, 0.0, WHEEL_Z),
+            Vec3::new(-WHEEL_X, 0.0, -1.048),
+            Vec3::new(WHEEL_X, 0.0, -1.048),
+            Vec3::new(-WHEEL_X, 0.0, 1.572),
+            Vec3::new(WHEEL_X, 0.0, 1.572),
         ];
         let mut heights = [0.0_f32; 4];
         for i in 0..4 {
