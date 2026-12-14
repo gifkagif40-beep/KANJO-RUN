@@ -17,6 +17,9 @@ const YAW_INERTIA: f32 = 1_450.0;
 const PITCH_INERTIA: f32 = 1_300.0;
 const ROLL_INERTIA: f32 = 430.0;
 const WHEEL_INERTIA: f32 = 1.15;
+// EK9 has a torque-sensing helical LSD; Honda does not publish its TBR.
+// This is an exposed calibration estimate, not a factory specification.
+const HELICAL_LSD_TBR_ESTIMATE: f32 = 2.0;
 const TIRE_MU_DRY: f32 = 1.02;
 const TIRE_MU_WET: f32 = 0.68;
 const TIRE_CORNERING_STIFFNESS: f32 = 62_000.0;
@@ -149,6 +152,21 @@ fn fiala_lateral_force(slip_angle: f32, load: f32, mu: f32) -> f32 {
     }
 }
 
+fn helical_lsd_split(left_omega: f32, right_omega: f32) -> [f32; 2] {
+    // A simple torque-bias approximation: bias torque toward the slower
+    // front wheel, capped by the estimated torque-bias ratio. This is not
+    // a full worm-gear/contact model and must be calibrated against data.
+    let left_speed = left_omega.abs();
+    let right_speed = right_omega.abs();
+    let speed_difference = (left_speed - right_speed) / (left_speed + right_speed + 2.0);
+    let max_bias = (HELICAL_LSD_TBR_ESTIMATE - 1.0)
+        / (2.0 * (HELICAL_LSD_TBR_ESTIMATE + 1.0));
+    let left_share = (0.5 - speed_difference.clamp(-1.0, 1.0) * max_bias * 2.0)
+        .clamp(1.0 / (HELICAL_LSD_TBR_ESTIMATE + 1.0),
+               HELICAL_LSD_TBR_ESTIMATE / (HELICAL_LSD_TBR_ESTIMATE + 1.0));
+    [left_share, 1.0 - left_share]
+}
+
 fn ackermann_angles(steer: f32) -> [f32; 4] {
     if steer.abs() < 0.0001 { return [0.0; 4]; }
     let radius = WHEELBASE_M / steer.tan().abs().max(0.0001);
@@ -196,7 +214,8 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
     let ratio = GEAR_RATIOS[state.gear] * FINAL_DRIVE;
     state.engine_torque_nm = engine_torque(state.engine_rpm);
     let engine_force = state.engine_torque_nm * ratio * 0.88 / WHEEL_RADIUS_M;
-    let drive_force_per_front = engine_force * input.throttle.clamp(0.0, 1.0) * 0.5;
+    let lsd_split = helical_lsd_split(state.wheels[0].omega, state.wheels[1].omega);
+    let throttle = input.throttle.clamp(0.0, 1.0);
 
     let mu = if state.wet_surface { TIRE_MU_WET } else { TIRE_MU_DRY };
     let static_front = MASS_KG * 9.81 * FRONT_WEIGHT * 0.5;
@@ -288,7 +307,9 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
         pitch_moment_from_traction += CG_HEIGHT_M * force_forward;
         roll_moment_from_cornering += CG_HEIGHT_M * force_right;
 
-        let drive_torque = if loc.front { drive_force_per_front * WHEEL_RADIUS_M } else { 0.0 };
+        let drive_torque = if loc.front {
+            engine_force * throttle * lsd_split[i] * WHEEL_RADIUS_M
+        } else { 0.0 };
         let brake_torque = input.brake.clamp(0.0, 1.0) * 1_450.0;
         let brake_sign = wheel.omega.signum();
         let angular_accel = (drive_torque - fx * WHEEL_RADIUS_M - brake_torque * brake_sign)
@@ -385,6 +406,16 @@ mod tests {
         assert!(state.velocity.length() > 2.0);
         assert!(state.wheels[0].rotation_angle.abs() > 1.0);
         assert!(state.wheels[1].rotation_angle.abs() > 1.0);
+    }
+
+    #[test]
+    fn helical_lsd_biases_torque_away_from_faster_front_wheel() {
+        let equal = helical_lsd_split(10.0, 10.0);
+        assert!((equal[0] - 0.5).abs() < 0.001);
+        let left_spinning = helical_lsd_split(30.0, 5.0);
+        assert!(left_spinning[0] < left_spinning[1]);
+        assert!((left_spinning[0] + left_spinning[1] - 1.0).abs() < 0.001);
+        assert!(left_spinning[0] >= 1.0 / (HELICAL_LSD_TBR_ESTIMATE + 1.0));
     }
 
     #[test]
