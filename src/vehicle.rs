@@ -193,7 +193,6 @@ pub fn step(state: &mut VehicleState, input: DriverInput, road_heights: [f32; 4]
 
     let forward = Vec3::new(-state.yaw.sin(), 0.0, -state.yaw.cos());
     let right = Vec3::new(state.yaw.cos(), 0.0, -state.yaw.sin());
-    let speed = state.velocity.dot(forward);
     let speed_abs = state.velocity.length();
 
     // Sequential 5-speed gearbox with a small shift cut. Gear ratios and final drive
