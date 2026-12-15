@@ -402,12 +402,12 @@ fn spawn_loading_screen(commands: &mut Commands) {
     )).with_children(|root| {
         root.spawn((
             Text::new("KANJO RUN"),
-            TextFont { font_size: bevy::bevy_text::FontSize::Px(58.0), ..default() },
+            TextFont { font_size: 58.0, ..default() },
             TextColor(Color::srgb(0.92, 0.95, 1.0)),
         ));
         root.spawn((
             Text::new("HONDA CIVIC EK9  /  TOUGE PROJECT"),
-            TextFont { font_size: bevy::bevy_text::FontSize::Px(15.0), ..default() },
+            TextFont { font_size: 15.0, ..default() },
             TextColor(Color::srgb(0.35, 0.72, 0.95)),
         ));
         root.spawn((
@@ -423,7 +423,7 @@ fn spawn_loading_screen(commands: &mut Commands) {
         });
         root.spawn((
             Text::new("LOADING ASSETS  •  PLEASE WAIT"),
-            TextFont { font_size: bevy::bevy_text::FontSize::Px(12.0), ..default() },
+            TextFont { font_size: 12.0, ..default() },
             TextColor(Color::srgb(0.55, 0.61, 0.70)),
         ));
     });
