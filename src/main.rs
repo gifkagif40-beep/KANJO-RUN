@@ -55,6 +55,16 @@ const WHEEL_X: f32 = 0.74;
 const MODEL_BOTTOM: f32 = -0.1264;
 
 fn main() {
+    // Resolve all relative game assets from the installed executable directory,
+    // not from the process working directory chosen by Windows/the launcher.
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(game_dir) = executable.parent() {
+            if let Err(error) = std::env::set_current_dir(game_dir) {
+                eprintln!("KANJO RUN: could not set game directory: {error}");
+            }
+        }
+    }
+
     App::new()
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.82, 0.88, 1.0),
