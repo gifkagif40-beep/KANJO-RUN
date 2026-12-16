@@ -1,6 +1,7 @@
 #define MyAppName "KANJO RUN"
 #define MyAppVersion "0.1.0"
 #define MyAppExeName "kanjo-run.exe"
+#define MyAppIcon "kanjo-run.ico"
 
 [Setup]
 AppId={{B1E4F87D-4C5A-4C2B-9C52-8B1E7C3A6F10}
@@ -11,6 +12,7 @@ DefaultGroupName={#MyAppName}
 UninstallDisplayName={#MyAppName}
 OutputDir=.
 OutputBaseFilename=KANJO-RUN-Setup
+SetupIconFile=..\dist\kanjo-run.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -27,10 +29,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "..\dist\kanjo-run.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\kanjo-run.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\KANJO RUN"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\KANJO RUN"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\KANJO RUN"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppIcon}"
+Name: "{autodesktop}\KANJO RUN"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppIcon}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch KANJO RUN"; Flags: postinstall nowait skipifsilent
