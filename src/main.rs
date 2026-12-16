@@ -13,6 +13,8 @@ struct FollowCamera;
 struct LoadingScreen;
 #[derive(Component)]
 struct LoadingBar;
+#[derive(Component)]
+struct LoadingStatus;
 #[derive(Resource)]
 struct HondaAssetLoading(Handle<WorldAsset>);
 
@@ -432,7 +434,8 @@ fn spawn_loading_screen(commands: &mut Commands) {
             ));
         });
         root.spawn((
-            Text::new("LOADING ASSETS  •  PLEASE WAIT"),
+            LoadingStatus,
+            Text::new("LOADING HONDA EK9  •  PLEASE WAIT"),
             TextFont { font_size: bevy::text::FontSize::Px(12.0), ..default() },
             TextColor(Color::srgb(0.55, 0.61, 0.70)),
         ));
@@ -440,19 +443,44 @@ fn spawn_loading_screen(commands: &mut Commands) {
 }
 
 fn update_loading_screen(
-    time: Res<Time>,
     asset_server: Res<AssetServer>,
     loading: Res<HondaAssetLoading>,
     mut commands: Commands,
     screen: Query<Entity, With<LoadingScreen>>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
+    mut statuses: Query<&mut Text, With<LoadingStatus>>,
 ) {
     if asset_server.is_loaded_with_dependencies(loading.0.id()) {
         for entity in &screen { commands.entity(entity).despawn(); }
         return;
     }
-    let phase = (time.elapsed_secs() * 0.72).sin() * 0.5 + 0.5;
-    for mut node in &mut bars { node.width = Val::Percent(24.0 + phase * 54.0); }
+
+    // Keep the indicator stable: it is intentionally indeterminate, not a fake
+    // percentage that jumps back and forth while a large GLB is being parsed.
+    for mut node in &mut bars {
+        node.width = Val::Percent(28.0);
+    }
+
+    let Some((root_state, _, recursive_state)) = asset_server.get_load_states(loading.0.id()) else {
+        return;
+    };
+
+    let failure = match root_state {
+        bevy::asset::LoadState::Failed(error) => Some(format!("Honda model failed: {error}")),
+        _ => match recursive_state {
+            bevy::asset::RecursiveDependencyLoadState::Failed(error) => {
+                Some(format!("Honda model dependency failed: {error}"))
+            }
+            _ => None,
+        },
+    };
+
+    if let Some(message) = failure {
+        eprintln!("KANJO RUN asset loading error: {message}");
+        for mut status in &mut statuses {
+            status.0 = format!("ASSET LOAD FAILED\\n{message}\\nCheck the assets folder and restart the game.");
+        }
+    }
 }
 
 // Loading screen build trigger.
