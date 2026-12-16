@@ -52,6 +52,8 @@ struct WheelVisual {
 const HONDA_MODEL: &str = "honda-civic-ek9.glb";
 const ROAD_HALF_WIDTH: f32 = 4.5;
 const ROAD_THICKNESS: f32 = 0.22;
+const TRACK_SEGMENTS: usize = 950;
+const TRACK_STEP_M: f32 = 1.4;
 const CAR_WHEELBASE: f32 = 2.62;
 const WHEEL_X: f32 = 0.74;
 const MODEL_BOTTOM: f32 = -0.1264;
@@ -113,28 +115,28 @@ fn setup(
     ));
 
     // Road segments are 0.22 m thick; the physical contact surface is their top face.
-    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, 7.25));
-    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 7.25));
-    let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, 7.0));
+    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, TRACK_STEP_M + 0.04));
+    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, TRACK_STEP_M + 0.04));
+    let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, TRACK_STEP_M));
     let post_mesh = meshes.add(Cuboid::new(0.13, 0.85, 0.13));
     let trunk_mesh = meshes.add(Cuboid::new(0.42, 2.8, 0.42));
     let canopy_mesh = meshes.add(Cuboid::new(2.7, 3.4, 2.7));
 
     let mut previous = track_point(0);
-    for i in 0..190 {
+    for i in 0..TRACK_SEGMENTS {
         let next = track_point(i + 1);
         let delta = next - previous;
         let length = delta.length();
         let mid = (previous + next) * 0.5;
-        let yaw = (-delta.x).atan2(-delta.z);
-        let rotation = Quat::from_rotation_y(yaw);
+        // Follow the full 3D tangent instead of yaw-only blocks.
+        let rotation = Quat::from_rotation_arc(Vec3::NEG_Z, delta.normalize_or_zero());
 
         commands.spawn((
             Mesh3d(road_mesh.clone()),
             MeshMaterial3d(asphalt.clone()),
             Transform::from_xyz(mid.x, mid.y, mid.z)
                 .with_rotation(rotation)
-                .with_scale(Vec3::new(1.0, 1.0, length / 7.25)),
+                .with_scale(Vec3::ONE),
         ));
 
         for side in [-1.0_f32, 1.0] {
@@ -156,7 +158,7 @@ fn setup(
                     MeshMaterial3d(rail_mat.clone()),
                     Transform::from_translation(rail_pos)
                         .with_rotation(rotation)
-                        .with_scale(Vec3::new(1.0, 1.0, length / 7.0)),
+                        .with_scale(Vec3::ONE),
                 ));
                 let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.22;
                 commands.spawn((
@@ -213,10 +215,16 @@ fn setup(
 }
 
 fn track_point(i: usize) -> Vec3 {
-    let t = i as f32 * 0.055;
-    let z = -(i as f32) * 7.0;
-    let x = (t * 0.92).sin() * 25.0 + (t * 0.31).sin() * 13.0;
-    let y = 0.025 * i as f32 + (t * 0.72).sin() * 2.2;
+    // Dense 1.4 m samples form a continuous winding mountain pass.
+    let distance = i as f32 * TRACK_STEP_M;
+    let t = distance / 95.0;
+    let z = -distance;
+    let x = (t * 0.92).sin() * 25.0
+        + (t * 0.31).sin() * 13.0
+        + (t * 1.73).sin() * 3.8;
+    let y = distance * 0.0036
+        + (t * 0.72).sin() * 2.2
+        + (t * 1.31).sin() * 0.45;
     Vec3::new(x, y, z)
 }
 
