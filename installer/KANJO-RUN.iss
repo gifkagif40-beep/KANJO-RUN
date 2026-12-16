@@ -28,7 +28,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\dist\kanjo-run.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\assets\honda-civic-ek9.glb"; DestDir: "{app}\assets"; DestName: "honda-civic-ek9.glb"; Flags: ignoreversion
 Source: "..\dist\kanjo-run.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
