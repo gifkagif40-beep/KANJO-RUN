@@ -25,8 +25,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checkedonce
 
 [Files]
-Source: "dist\kanjo-run.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\kanjo-run.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\KANJO RUN"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
