@@ -55,8 +55,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/assets | Out-Null
           Copy-Item target/release/kanjo-run.exe dist/kanjo-run.exe
           Copy-Item assets/honda-civic-ek9.glb dist/assets/honda-civic-ek9.glb
+          $iconText = (Get-Content installer/kanjo-run.ico.b64 -Raw).Trim()
+          $iconBytes = [Convert]::FromBase64String($iconText)
+          if ($iconBytes.Length -lt 1000 -or $iconBytes[0] -ne 0 -or $iconBytes[1] -ne 0 -or $iconBytes[2] -ne 1 -or $iconBytes[3] -ne 0) {
+            throw "Custom KANJO RUN icon is not a valid ICO file."
+          }
+          [System.IO.File]::WriteAllBytes("dist/kanjo-run.ico", $iconBytes)
           if (!(Test-Path dist/kanjo-run.exe)) { throw "Game executable missing" }
           if (!(Test-Path dist/assets/honda-civic-ek9.glb)) { throw "Honda asset missing" }
+          if (!(Test-Path dist/kanjo-run.ico)) { throw "Shortcut icon missing" }
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
