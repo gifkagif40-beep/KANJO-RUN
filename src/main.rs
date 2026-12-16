@@ -49,7 +49,7 @@ struct WheelVisual {
     wheel_index: usize,
 }
 
-const HONDA_MODEL: &str = "assets/honda-civic-ek9.glb";
+const HONDA_MODEL: &str = "honda-civic-ek9.glb";
 const ROAD_HALF_WIDTH: f32 = 4.5;
 const ROAD_THICKNESS: f32 = 0.22;
 const CAR_WHEELBASE: f32 = 2.62;
