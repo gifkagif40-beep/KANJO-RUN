@@ -254,11 +254,14 @@ fn discover_wheel_nodes(
     query: Query<(Entity, &Name, &Transform), Without<WheelVisual>>,
 ) {
     for (entity, name, transform) in &query {
-        let n = name.as_str();
-        let wheel_index = if n.contains("_LF_") { Some(0) }
-            else if n.contains("_RF_") { Some(1) }
-            else if n.contains("_LR_") { Some(2) }
-            else if n.contains("_RR_") { Some(3) }
+        let n = name.as_str().to_ascii_uppercase();
+        let is_wheel_part = n.contains("WHEEL") || n.contains("TIRE")
+            || n.contains("TYRE") || n.contains("RIM");
+        let has = |tokens: &[&str]| tokens.iter().any(|token| n.contains(token));
+        let wheel_index = if is_wheel_part && has(&["_LF", "_FL", "LEFT_FRONT", "FRONT_LEFT"]) { Some(0) }
+            else if is_wheel_part && has(&["_RF", "_FR", "RIGHT_FRONT", "FRONT_RIGHT"]) { Some(1) }
+            else if is_wheel_part && has(&["_LR", "_RL", "LEFT_REAR", "REAR_LEFT"]) { Some(2) }
+            else if is_wheel_part && has(&["_RR", "_BR", "RIGHT_REAR", "REAR_RIGHT"]) { Some(3) }
             else { None };
         if let Some(wheel_index) = wheel_index {
             commands.entity(entity).insert(WheelVisual {
