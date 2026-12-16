@@ -1,12 +1,16 @@
 name: Build KANJO RUN Windows Installer
 
 on:
+  push:
+    branches:
+      - physics-telemetry-validation
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'installer/**'
   workflow_dispatch:
-    inputs:
-      honda_model_url:
-        description: "Direct download URL for the Honda Civic EK9 GLB asset"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -20,13 +24,12 @@ jobs:
 
       - name: Download and verify Honda EK9 model
         shell: pwsh
-        env:
-          HONDA_MODEL_URL: ${{ inputs.honda_model_url }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path assets | Out-Null
           $model = 'assets/honda-civic-ek9.glb'
-          Invoke-WebRequest -Uri $env:HONDA_MODEL_URL -OutFile $model
+          $url = 'https://www.dropbox.com/scl/fi/xdtisbhqr536rjg9nqcwy/honda-civic-ek9.glb?rlkey=zpr0dvxuk9o0h89hr2a9o6sl4&dl=1'
+          Invoke-WebRequest -Uri $url -OutFile $model
           $bytes = [System.IO.File]::ReadAllBytes($model)
           if ($bytes.Length -lt 1000000) { throw "Honda GLB is unexpectedly small ($($bytes.Length) bytes)." }
           $magic = [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4)
