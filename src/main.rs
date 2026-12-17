@@ -115,12 +115,12 @@ fn setup(
     ));
 
     // Road segments are 0.22 m thick; the physical contact surface is their top face.
-    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, TRACK_STEP_M + 0.04));
-    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, TRACK_STEP_M + 0.04));
-    let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, TRACK_STEP_M));
-    let post_mesh = meshes.add(Cuboid::new(0.13, 0.85, 0.13));
-    let trunk_mesh = meshes.add(Cuboid::new(0.42, 2.8, 0.42));
-    let canopy_mesh = meshes.add(Cuboid::new(2.7, 3.4, 2.7));
+    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, 1.0));
+    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 1.0));
+    let rail_mesh = meshes.add(Cuboid::new(0.14, 0.34, 1.0));
+    let post_mesh = meshes.add(Cuboid::new(0.14, 0.95, 0.14));
+    let trunk_mesh = meshes.add(Cylinder::new(0.16, 2.8));
+    let canopy_mesh = meshes.add(Sphere::new(2.0).mesh().uv(16, 12));
 
     let mut previous = track_point(0);
     for i in 0..TRACK_SEGMENTS {
@@ -136,7 +136,7 @@ fn setup(
             MeshMaterial3d(asphalt.clone()),
             Transform::from_xyz(mid.x, mid.y, mid.z)
                 .with_rotation(rotation)
-                .with_scale(Vec3::ONE),
+                .with_scale(Vec3::new(1.0, 1.0, length)),
         ));
 
         for side in [-1.0_f32, 1.0] {
@@ -148,28 +148,30 @@ fn setup(
                 MeshMaterial3d(line.clone()),
                 Transform::from_translation(edge_pos)
                     .with_rotation(rotation)
-                    .with_scale(Vec3::new(1.0, 1.0, length / 7.25)),
+                    .with_scale(Vec3::new(1.0, 1.0, length + 0.08)),
             ));
 
-            if i % 2 == 0 {
-                let rail_pos = mid + side_offset * 5.0 + Vec3::Y * 0.72;
+            if i % 1 == 0 {
+                let rail_pos = mid + side_offset * 5.0 + Vec3::Y * 0.92;
                 commands.spawn((
                     Mesh3d(rail_mesh.clone()),
                     MeshMaterial3d(rail_mat.clone()),
                     Transform::from_translation(rail_pos)
                         .with_rotation(rotation)
-                        .with_scale(Vec3::ONE),
+                        .with_scale(Vec3::new(1.0, 1.0, length + 0.12)),
                 ));
-                let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.22;
-                commands.spawn((
-                    Mesh3d(post_mesh.clone()),
-                    MeshMaterial3d(rail_mat.clone()),
-                    Transform::from_translation(post_pos),
-                ));
+                if i % 4 == 0 {
+                    let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.38;
+                    commands.spawn((
+                        Mesh3d(post_mesh.clone()),
+                        MeshMaterial3d(rail_mat.clone()),
+                        Transform::from_translation(post_pos).with_rotation(rotation),
+                    ));
+                }
             }
 
-            if i % 3 == 0 {
-                let tree_pos = mid + side_offset * (10.0 + ((i * 13) % 8) as f32);
+            if i % 9 == 0 {
+                let tree_pos = mid + side_offset * (13.0 + ((i * 13) % 10) as f32);
                 commands.spawn((
                     Mesh3d(trunk_mesh.clone()),
                     MeshMaterial3d(trunk.clone()),
@@ -178,7 +180,7 @@ fn setup(
                 commands.spawn((
                     Mesh3d(canopy_mesh.clone()),
                     MeshMaterial3d(forest.clone()),
-                    Transform::from_translation(tree_pos + Vec3::Y * 4.0),
+                    Transform::from_translation(tree_pos + Vec3::Y * 4.2),
                 ));
             }
         }
@@ -235,7 +237,13 @@ fn road_sample(position: Vec3) -> (f32, Vec3, f32) {
     let mut best_tangent = Vec3::NEG_Z;
     let mut best_lateral = 0.0;
 
-    for i in 0..190 {
+    // Search near the current longitudinal station; the old fixed 190-step
+    // loop sampled only the first 266 m of the 1.33 km course.
+    let estimate = ((-position.z / TRACK_STEP_M).round() as isize)
+        .clamp(0, TRACK_SEGMENTS as isize - 1) as usize;
+    let start = estimate.saturating_sub(12);
+    let end = (estimate + 13).min(TRACK_SEGMENTS);
+    for i in start..end {
         let a = track_point(i);
         let b = track_point(i + 1);
         let ab = b - a;
@@ -263,13 +271,19 @@ fn discover_wheel_nodes(
 ) {
     for (entity, name, transform) in &query {
         let n = name.as_str().to_ascii_uppercase();
-        let is_wheel_part = n.contains("WHEEL") || n.contains("TIRE")
-            || n.contains("TYRE") || n.contains("RIM");
-        let has = |tokens: &[&str]| tokens.iter().any(|token| n.contains(token));
-        let wheel_index = if is_wheel_part && has(&["_LF", "_FL", "LEFT_FRONT", "FRONT_LEFT"]) { Some(0) }
-            else if is_wheel_part && has(&["_RF", "_FR", "RIGHT_FRONT", "FRONT_RIGHT"]) { Some(1) }
-            else if is_wheel_part && has(&["_LR", "_RL", "LEFT_REAR", "REAR_LEFT"]) { Some(2) }
-            else if is_wheel_part && has(&["_RR", "_BR", "RIGHT_REAR", "REAR_RIGHT"]) { Some(3) }
+        let compact: String = n.chars().filter(|ch| ch.is_ascii_alphanumeric()).collect();
+        let tokens: Vec<&str> = n.split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|part| !part.is_empty()).collect();
+        let is_wheel_part = ["WHEEL", "TIRE", "TYRE", "RIM", "HUB"]
+            .iter().any(|part| compact.contains(part));
+        let has_position = |short: &str, long_a: &str, long_b: &str| {
+            tokens.iter().any(|token| *token == short)
+                || compact.contains(long_a) || compact.contains(long_b)
+        };
+        let wheel_index = if is_wheel_part && has_position("FL", "FRONTLEFT", "LEFTFRONT") { Some(0) }
+            else if is_wheel_part && has_position("FR", "FRONTRIGHT", "RIGHTFRONT") { Some(1) }
+            else if is_wheel_part && has_position("RL", "REARLEFT", "LEFTREAR") { Some(2) }
+            else if is_wheel_part && has_position("RR", "REARRIGHT", "RIGHTREAR") { Some(3) }
             else { None };
         if let Some(wheel_index) = wheel_index {
             commands.entity(entity).insert(WheelVisual {
@@ -324,6 +338,20 @@ fn drive_car(
         );
         transform.translation.x += motion.state.velocity.x * dt;
         transform.translation.z += motion.state.velocity.z * dt;
+
+        // Guardrail response: constrain the chassis to the road corridor and
+        // damp outward lateral velocity on impact.
+        let (_barrier_height, tangent, lateral) = road_sample(transform.translation);
+        let road_right = Vec3::new(-tangent.z, 0.0, tangent.x).normalize_or_zero();
+        let safe_half_width = ROAD_HALF_WIDTH - 0.92;
+        if lateral.abs() > safe_half_width {
+            let side = lateral.signum();
+            transform.translation -= road_right * (lateral - side * safe_half_width);
+            let lateral_speed = motion.state.velocity.dot(road_right);
+            if lateral_speed * side > 0.0 {
+                motion.state.velocity -= road_right * lateral_speed * 1.12;
+            }
+        }
         let mut valid_height_sum = 0.0_f32;
         let mut valid_height_count = 0_u32;
         for height in heights {
