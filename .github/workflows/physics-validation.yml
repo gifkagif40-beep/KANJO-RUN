@@ -1,0 +1,32 @@
+name: Physics validation build
+
+on:
+  push:
+    branches: [main, physics-telemetry-validation]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Run vehicle physics tests
+        run: cargo test --release
+      - name: Build Windows executable
+        run: cargo build --release
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: KANJO-RUN-Physics-Validation-Windows
+          path: target/release/kanjo-run.exe
+          if-no-files-found: error
+          retention-days: 14

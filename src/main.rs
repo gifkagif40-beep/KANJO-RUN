@@ -1,4 +1,7 @@
 use bevy::prelude::*;
+mod vehicle;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
 
 #[derive(Component)]
 struct PlayerCar;
@@ -10,47 +13,62 @@ struct FollowCamera;
 struct LoadingScreen;
 #[derive(Component)]
 struct LoadingBar;
+#[derive(Component)]
+struct LoadingStatus;
 #[derive(Resource)]
 struct HondaAssetLoading(Handle<WorldAsset>);
 
-#[derive(Component)]
+#[derive(Component, Default)]
 struct VehicleMotion {
-    speed: f32,
-    vertical_speed: f32,
-    steering_angle: f32,
-    wheel_spin: f32,
-    suspension_pitch: f32,
-    suspension_roll: f32,
+    state: vehicle::VehicleState,
 }
 
-impl Default for VehicleMotion {
+#[derive(Resource)]
+struct TelemetryLog {
+    writer: Option<BufWriter<File>>,
+    accumulator: f32,
+    frame: u64,
+}
+
+impl Default for TelemetryLog {
     fn default() -> Self {
-        Self {
-            speed: 0.0,
-            vertical_speed: 0.0,
-            steering_angle: 0.0,
-            wheel_spin: 0.0,
-            suspension_pitch: 0.0,
-            suspension_roll: 0.0,
-        }
+        let writer = (|| {
+            fs::create_dir_all("telemetry").ok()?;
+            let file = File::create("telemetry/ek9_telemetry.csv").ok()?;
+            let mut writer = BufWriter::new(file);
+            writeln!(writer, "time_s,frame,speed_mps,vx_mps,vy_mps,yaw_rad,yaw_rate_rps,ax_mps2,ay_mps2,steer_rad,gear,engine_rpm,engine_torque_nm,fl_omega,fr_omega,rl_omega,rr_omega,fl_slip_ratio,fr_slip_ratio,rl_slip_ratio,rr_slip_ratio,fl_slip_angle,fr_slip_angle,rl_slip_angle,rr_slip_angle,fl_normal_n,fr_normal_n,rl_normal_n,rr_normal_n,fl_suspension_m,fr_suspension_m,rl_suspension_m,rr_suspension_m") .ok()?;
+            Some(writer)
+        })();
+        Self { writer, accumulator: 0.0, frame: 0 }
     }
 }
 
 #[derive(Component)]
 struct WheelVisual {
     base_rotation: Quat,
-    front: bool,
+    wheel_index: usize,
 }
 
 const HONDA_MODEL: &str = "honda-civic-ek9.glb";
 const ROAD_HALF_WIDTH: f32 = 4.5;
 const ROAD_THICKNESS: f32 = 0.22;
+const TRACK_SEGMENTS: usize = 950;
+const TRACK_STEP_M: f32 = 1.4;
 const CAR_WHEELBASE: f32 = 2.62;
 const WHEEL_X: f32 = 0.74;
-const WHEEL_Z: f32 = 1.31;
 const MODEL_BOTTOM: f32 = -0.1264;
 
 fn main() {
+    // Resolve all relative game assets from the installed executable directory,
+    // not from the process working directory chosen by Windows/the launcher.
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(game_dir) = executable.parent() {
+            if let Err(error) = std::env::set_current_dir(game_dir) {
+                eprintln!("KANJO RUN: could not set game directory: {error}");
+            }
+        }
+    }
+
     App::new()
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.82, 0.88, 1.0),
@@ -65,6 +83,7 @@ fn main() {
             }),
             ..default()
         }))
+        .init_resource::<TelemetryLog>()
         .add_systems(Startup, setup)
         .add_systems(Update, (
             update_loading_screen,
@@ -96,28 +115,28 @@ fn setup(
     ));
 
     // Road segments are 0.22 m thick; the physical contact surface is their top face.
-    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, 7.25));
-    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 7.25));
-    let rail_mesh = meshes.add(Cuboid::new(0.16, 0.18, 7.0));
-    let post_mesh = meshes.add(Cuboid::new(0.13, 0.85, 0.13));
-    let trunk_mesh = meshes.add(Cuboid::new(0.42, 2.8, 0.42));
-    let canopy_mesh = meshes.add(Cuboid::new(2.7, 3.4, 2.7));
+    let road_mesh = meshes.add(Cuboid::new(9.0, ROAD_THICKNESS, 1.0));
+    let edge_mesh = meshes.add(Cuboid::new(0.12, 0.025, 1.0));
+    let rail_mesh = meshes.add(Cuboid::new(0.14, 0.34, 1.0));
+    let post_mesh = meshes.add(Cuboid::new(0.14, 0.95, 0.14));
+    let trunk_mesh = meshes.add(Cylinder::new(0.16, 2.8));
+    let canopy_mesh = meshes.add(Sphere::new(2.0).mesh().uv(16, 12));
 
     let mut previous = track_point(0);
-    for i in 0..190 {
+    for i in 0..TRACK_SEGMENTS {
         let next = track_point(i + 1);
         let delta = next - previous;
         let length = delta.length();
         let mid = (previous + next) * 0.5;
-        let yaw = (-delta.x).atan2(-delta.z);
-        let rotation = Quat::from_rotation_y(yaw);
+        // Follow the full 3D tangent instead of yaw-only blocks.
+        let rotation = Quat::from_rotation_arc(Vec3::NEG_Z, delta.normalize_or_zero());
 
         commands.spawn((
             Mesh3d(road_mesh.clone()),
             MeshMaterial3d(asphalt.clone()),
             Transform::from_xyz(mid.x, mid.y, mid.z)
                 .with_rotation(rotation)
-                .with_scale(Vec3::new(1.0, 1.0, length / 7.25)),
+                .with_scale(Vec3::new(1.0, 1.0, length)),
         ));
 
         for side in [-1.0_f32, 1.0] {
@@ -129,28 +148,30 @@ fn setup(
                 MeshMaterial3d(line.clone()),
                 Transform::from_translation(edge_pos)
                     .with_rotation(rotation)
-                    .with_scale(Vec3::new(1.0, 1.0, length / 7.25)),
+                    .with_scale(Vec3::new(1.0, 1.0, length + 0.08)),
             ));
 
-            if i % 2 == 0 {
-                let rail_pos = mid + side_offset * 5.0 + Vec3::Y * 0.72;
+            if i % 1 == 0 {
+                let rail_pos = mid + side_offset * 5.0 + Vec3::Y * 0.92;
                 commands.spawn((
                     Mesh3d(rail_mesh.clone()),
                     MeshMaterial3d(rail_mat.clone()),
                     Transform::from_translation(rail_pos)
                         .with_rotation(rotation)
-                        .with_scale(Vec3::new(1.0, 1.0, length / 7.0)),
+                        .with_scale(Vec3::new(1.0, 1.0, length + 0.12)),
                 ));
-                let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.22;
-                commands.spawn((
-                    Mesh3d(post_mesh.clone()),
-                    MeshMaterial3d(rail_mat.clone()),
-                    Transform::from_translation(post_pos),
-                ));
+                if i % 4 == 0 {
+                    let post_pos = mid + side_offset * 5.0 + Vec3::Y * 0.38;
+                    commands.spawn((
+                        Mesh3d(post_mesh.clone()),
+                        MeshMaterial3d(rail_mat.clone()),
+                        Transform::from_translation(post_pos).with_rotation(rotation),
+                    ));
+                }
             }
 
-            if i % 3 == 0 {
-                let tree_pos = mid + side_offset * (10.0 + ((i * 13) % 8) as f32);
+            if i % 9 == 0 {
+                let tree_pos = mid + side_offset * (13.0 + ((i * 13) % 10) as f32);
                 commands.spawn((
                     Mesh3d(trunk_mesh.clone()),
                     MeshMaterial3d(trunk.clone()),
@@ -159,7 +180,7 @@ fn setup(
                 commands.spawn((
                     Mesh3d(canopy_mesh.clone()),
                     MeshMaterial3d(forest.clone()),
-                    Transform::from_translation(tree_pos + Vec3::Y * 4.0),
+                    Transform::from_translation(tree_pos + Vec3::Y * 4.2),
                 ));
             }
         }
@@ -196,10 +217,16 @@ fn setup(
 }
 
 fn track_point(i: usize) -> Vec3 {
-    let t = i as f32 * 0.055;
-    let z = -(i as f32) * 7.0;
-    let x = (t * 0.92).sin() * 25.0 + (t * 0.31).sin() * 13.0;
-    let y = 0.025 * i as f32 + (t * 0.72).sin() * 2.2;
+    // Dense 1.4 m samples form a continuous winding mountain pass.
+    let distance = i as f32 * TRACK_STEP_M;
+    let t = distance / 95.0;
+    let z = -distance;
+    let x = (t * 0.92).sin() * 25.0
+        + (t * 0.31).sin() * 13.0
+        + (t * 1.73).sin() * 3.8;
+    let y = distance * 0.0036
+        + (t * 0.72).sin() * 2.2
+        + (t * 1.31).sin() * 0.45;
     Vec3::new(x, y, z)
 }
 
@@ -210,7 +237,13 @@ fn road_sample(position: Vec3) -> (f32, Vec3, f32) {
     let mut best_tangent = Vec3::NEG_Z;
     let mut best_lateral = 0.0;
 
-    for i in 0..190 {
+    // Search near the current longitudinal station; the old fixed 190-step
+    // loop sampled only the first 266 m of the 1.33 km course.
+    let estimate = ((-position.z / TRACK_STEP_M).round() as isize)
+        .clamp(0, TRACK_SEGMENTS as isize - 1) as usize;
+    let start = estimate.saturating_sub(12);
+    let end = (estimate + 13).min(TRACK_SEGMENTS);
+    for i in start..end {
         let a = track_point(i);
         let b = track_point(i + 1);
         let ab = b - a;
@@ -237,14 +270,25 @@ fn discover_wheel_nodes(
     query: Query<(Entity, &Name, &Transform), Without<WheelVisual>>,
 ) {
     for (entity, name, transform) in &query {
-        let n = name.as_str();
-        let is_wheel_part = ["_LF_", "_RF_", "_LR_", "_RR_"]
-            .iter()
-            .any(|suffix| n.contains(suffix));
-        if is_wheel_part {
+        let n = name.as_str().to_ascii_uppercase();
+        let compact: String = n.chars().filter(|ch| ch.is_ascii_alphanumeric()).collect();
+        let tokens: Vec<&str> = n.split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|part| !part.is_empty()).collect();
+        let is_wheel_part = ["WHEEL", "TIRE", "TYRE", "RIM", "HUB"]
+            .iter().any(|part| compact.contains(part));
+        let has_position = |short: &str, long_a: &str, long_b: &str| {
+            tokens.iter().any(|token| *token == short)
+                || compact.contains(long_a) || compact.contains(long_b)
+        };
+        let wheel_index = if is_wheel_part && has_position("FL", "FRONTLEFT", "LEFTFRONT") { Some(0) }
+            else if is_wheel_part && has_position("FR", "FRONTRIGHT", "RIGHTFRONT") { Some(1) }
+            else if is_wheel_part && has_position("RL", "REARLEFT", "LEFTREAR") { Some(2) }
+            else if is_wheel_part && has_position("RR", "REARRIGHT", "RIGHTREAR") { Some(3) }
+            else { None };
+        if let Some(wheel_index) = wheel_index {
             commands.entity(entity).insert(WheelVisual {
                 base_rotation: transform.rotation,
-                front: n.contains("_LF_") || n.contains("_RF_"),
+                wheel_index,
             });
         }
     }
@@ -253,91 +297,88 @@ fn discover_wheel_nodes(
 fn drive_car(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut log: ResMut<TelemetryLog>,
     mut car: Query<(&mut Transform, &mut VehicleMotion), With<PlayerCar>>,
 ) {
     let Ok((mut transform, mut motion)) = car.single_mut() else { return; };
-    let dt = time.delta_secs().min(0.033);
+    let frame_dt = time.delta_secs().min(0.05);
+    if frame_dt <= 0.0 { return; }
 
-    let throttle = (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) as i32 as f32
-        - (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) as i32 as f32;
-    let steer_input = (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i32 as f32
-        - (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i32 as f32;
+    let throttle = (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) as u8 as f32;
+    let brake = (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) as u8 as f32;
+    let steer = (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) as i8 as f32
+        - (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) as i8 as f32;
 
-    // Engine, braking and rolling resistance.
-    let acceleration = if throttle < -0.5 && motion.speed > 1.0 {
-        -27.0
-    } else {
-        throttle * 10.5
-    };
-    motion.speed += acceleration * dt;
-    if throttle.abs() < 0.01 {
-        motion.speed *= 1.0 - 0.42 * dt;
+    let steps = (frame_dt * 1_000.0).ceil().max(1.0) as usize;
+    let dt = frame_dt / steps as f32;
+    let frame_start_time = time.elapsed_secs() - frame_dt;
+    for step_index in 0..steps {
+        let yaw = motion.state.yaw;
+        let rotation = Quat::from_rotation_y(yaw);
+        // Match the physics model's CG-relative axle positions.
+        // Front axle is 1.048 m ahead of the estimated CG; rear axle is
+        // 1.572 m behind it, preserving the 2.620 m wheelbase and 60/40 balance.
+        let offsets = [
+            Vec3::new(-WHEEL_X, 0.0, -1.048),
+            Vec3::new(WHEEL_X, 0.0, -1.048),
+            Vec3::new(-WHEEL_X, 0.0, 1.572),
+            Vec3::new(WHEEL_X, 0.0, 1.572),
+        ];
+        let mut heights = [0.0_f32; 4];
+        for i in 0..4 {
+            let contact = transform.translation + rotation * offsets[i];
+            let (height, _, lateral) = road_sample(contact);
+            heights[i] = if lateral.abs() <= ROAD_HALF_WIDTH - 0.05 { height } else { f32::NAN };
+        }
+        vehicle::step(
+            &mut motion.state,
+            vehicle::DriverInput { throttle, brake, steering: steer },
+            heights,
+            dt,
+        );
+        transform.translation.x += motion.state.velocity.x * dt;
+        transform.translation.z += motion.state.velocity.z * dt;
+
+        // Guardrail response: constrain the chassis to the road corridor and
+        // damp outward lateral velocity on impact.
+        let (_barrier_height, tangent, lateral) = road_sample(transform.translation);
+        let road_right = Vec3::new(-tangent.z, 0.0, tangent.x).normalize_or_zero();
+        let safe_half_width = ROAD_HALF_WIDTH - 0.92;
+        if lateral.abs() > safe_half_width {
+            let side = lateral.signum();
+            transform.translation -= road_right * (lateral - side * safe_half_width);
+            let lateral_speed = motion.state.velocity.dot(road_right);
+            if lateral_speed * side > 0.0 {
+                motion.state.velocity -= road_right * lateral_speed * 1.12;
+            }
+        }
+        let mut valid_height_sum = 0.0_f32;
+        let mut valid_height_count = 0_u32;
+        for height in heights {
+            if height.is_finite() {
+                valid_height_sum += height;
+                valid_height_count += 1;
+            }
+        }
+        let average_road = if valid_height_count == 0 {
+            road_sample(transform.translation).0
+        } else {
+            valid_height_sum / valid_height_count as f32
+        };
+        transform.translation.y = average_road - MODEL_BOTTOM + motion.state.heave + 0.012;
+        transform.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            motion.state.yaw,
+            motion.state.pitch,
+            motion.state.roll,
+        );
+        log.accumulator += dt;
+        if log.accumulator >= 0.01 {
+            log.accumulator -= 0.01;
+            let sample_time = frame_start_time + dt * (step_index + 1) as f32;
+            write_telemetry(&mut log, sample_time, &motion.state);
+        }
     }
-    motion.speed = motion.speed.clamp(-7.0, 52.0);
-
-    let steer_target = steer_input * 0.52;
-    motion.steering_angle += (steer_target - motion.steering_angle) * (dt * 8.0).min(1.0);
-
-    // Bicycle-model yaw rate with a speed-sensitive steering response.
-    let yaw_rate = (motion.speed / CAR_WHEELBASE) * motion.steering_angle.tan();
-    transform.rotate_y(yaw_rate * dt);
-
-    let forward = transform.forward();
-    let right = transform.right();
-    transform.translation += forward * motion.speed * dt;
-
-    // Keep the car on the actual generated road profile using four wheel contact samples.
-    // Spring/damper response gives visible body movement instead of allowing the chassis to fall.
-    let mut heights = [0.0_f32; 4];
-    let offsets = [
-        Vec3::new(-WHEEL_X, 0.0, -WHEEL_Z),
-        Vec3::new(WHEEL_X, 0.0, -WHEEL_Z),
-        Vec3::new(-WHEEL_X, 0.0, WHEEL_Z),
-        Vec3::new(WHEEL_X, 0.0, WHEEL_Z),
-    ];
-    let mut lateral = 0.0;
-    for (idx, offset) in offsets.iter().enumerate() {
-        let wheel_world = transform.translation + transform.rotation * *offset;
-        let (height, _, side) = road_sample(wheel_world);
-        heights[idx] = height;
-        lateral += side;
-    }
-    let average_road = heights.iter().sum::<f32>() * 0.25;
-    let target_y = average_road - MODEL_BOTTOM + 0.012;
-    let spring_accel = (target_y - transform.translation.y) * 48.0
-        - motion.vertical_speed * 13.0;
-    motion.vertical_speed += spring_accel * dt;
-    transform.translation.y += motion.vertical_speed * dt;
-
-    // Pitch and roll react to slope and cornering, with damping.
-    let front_height = (heights[0] + heights[1]) * 0.5;
-    let rear_height = (heights[2] + heights[3]) * 0.5;
-    let target_pitch = ((front_height - rear_height) / CAR_WHEELBASE).atan() * 0.75;
-    let corner_force = (motion.speed * yaw_rate / 9.81).clamp(-0.65, 0.65);
-    let target_roll = -corner_force * 0.12;
-    motion.suspension_pitch += (target_pitch - motion.suspension_pitch) * (dt * 5.0).min(1.0);
-    motion.suspension_roll += (target_roll - motion.suspension_roll) * (dt * 6.0).min(1.0);
-
-    let yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
-    transform.rotation = Quat::from_euler(
-        EulerRot::YXZ,
-        yaw,
-        motion.suspension_pitch,
-        motion.suspension_roll,
-    );
-
-    // Softly pull the car toward the road centre if it drifts beyond the usable surface.
-    let (_, tangent, _) = road_sample(transform.translation);
-    let road_right = Vec3::new(-tangent.z, 0.0, tangent.x);
-    let (_, _, side_offset) = road_sample(transform.translation);
-    if side_offset.abs() > ROAD_HALF_WIDTH - 1.15 {
-        let correction = (side_offset.abs() - (ROAD_HALF_WIDTH - 1.15)).min(1.5);
-        transform.translation -= road_right * side_offset.signum() * correction * dt * 2.0;
-        motion.speed *= 1.0 - 0.65 * dt;
-    }
-
-    motion.wheel_spin += motion.speed * dt / 0.31;
-    let _ = right;
 }
 
 fn animate_wheels(
@@ -346,10 +387,33 @@ fn animate_wheels(
 ) {
     let Ok(motion) = car.single() else { return; };
     for (wheel, mut transform) in &mut wheels {
-        let steer = if wheel.front { motion.steering_angle } else { 0.0 };
+        let data = motion.state.wheels[wheel.wheel_index];
         transform.rotation = wheel.base_rotation
-            * Quat::from_rotation_y(steer)
-            * Quat::from_rotation_x(motion.wheel_spin);
+            * Quat::from_rotation_y(data.steer_angle)
+            * Quat::from_rotation_x(data.rotation_angle);
+    }
+}
+
+fn write_telemetry(log: &mut TelemetryLog, sample_time: f32, s: &vehicle::VehicleState) {
+    log.frame += 1;
+    let frame = log.frame;
+    let speed = s.velocity.length();
+    let vx = s.velocity.dot(Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos()));
+    let vy = s.velocity.dot(Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin()));
+    let w = &s.wheels;
+    if let Some(writer) = log.writer.as_mut() {
+        let _ = writeln!(writer,
+            "{:.4},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.5},{:.5},{:.6},{},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.2},{:.2},{:.2},{:.2},{:.5},{:.5},{:.5},{:.5}",
+            sample_time, frame, speed, vx, vy, s.yaw, s.yaw_rate,
+            s.longitudinal_accel, s.lateral_accel, s.steering_angle, s.gear + 1,
+            s.engine_rpm, s.engine_torque_nm,
+            w[0].omega, w[1].omega, w[2].omega, w[3].omega,
+            w[0].slip_ratio, w[1].slip_ratio, w[2].slip_ratio, w[3].slip_ratio,
+            w[0].slip_angle, w[1].slip_angle, w[2].slip_angle, w[3].slip_angle,
+            w[0].normal_load, w[1].normal_load, w[2].normal_load, w[3].normal_load,
+            w[0].suspension_travel, w[1].suspension_travel, w[2].suspension_travel, w[3].suspension_travel,
+        );
+        let _ = writer.flush();
     }
 }
 
@@ -389,12 +453,12 @@ fn spawn_loading_screen(commands: &mut Commands) {
     )).with_children(|root| {
         root.spawn((
             Text::new("KANJO RUN"),
-            TextFont { font_size: 58.0, ..default() },
+            TextFont { font_size: bevy::text::FontSize::Px(58.0), ..default() },
             TextColor(Color::srgb(0.92, 0.95, 1.0)),
         ));
         root.spawn((
             Text::new("HONDA CIVIC EK9  /  TOUGE PROJECT"),
-            TextFont { font_size: 15.0, ..default() },
+            TextFont { font_size: bevy::text::FontSize::Px(15.0), ..default() },
             TextColor(Color::srgb(0.35, 0.72, 0.95)),
         ));
         root.spawn((
@@ -409,27 +473,53 @@ fn spawn_loading_screen(commands: &mut Commands) {
             ));
         });
         root.spawn((
-            Text::new("LOADING ASSETS  •  PLEASE WAIT"),
-            TextFont { font_size: 12.0, ..default() },
+            LoadingStatus,
+            Text::new("LOADING HONDA EK9  •  PLEASE WAIT"),
+            TextFont { font_size: bevy::text::FontSize::Px(12.0), ..default() },
             TextColor(Color::srgb(0.55, 0.61, 0.70)),
         ));
     });
 }
 
 fn update_loading_screen(
-    time: Res<Time>,
     asset_server: Res<AssetServer>,
     loading: Res<HondaAssetLoading>,
     mut commands: Commands,
     screen: Query<Entity, With<LoadingScreen>>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
+    mut statuses: Query<&mut Text, With<LoadingStatus>>,
 ) {
     if asset_server.is_loaded_with_dependencies(loading.0.id()) {
         for entity in &screen { commands.entity(entity).despawn(); }
         return;
     }
-    let phase = (time.elapsed_secs() * 0.72).sin() * 0.5 + 0.5;
-    for mut node in &mut bars { node.width = Val::Percent(24.0 + phase * 54.0); }
+
+    // Keep the indicator stable: it is intentionally indeterminate, not a fake
+    // percentage that jumps back and forth while a large GLB is being parsed.
+    for mut node in &mut bars {
+        node.width = Val::Percent(28.0);
+    }
+
+    let Some((root_state, _, recursive_state)) = asset_server.get_load_states(loading.0.id()) else {
+        return;
+    };
+
+    let failure = match root_state {
+        bevy::asset::LoadState::Failed(error) => Some(format!("Honda model failed: {error}")),
+        _ => match recursive_state {
+            bevy::asset::RecursiveDependencyLoadState::Failed(error) => {
+                Some(format!("Honda model dependency failed: {error}"))
+            }
+            _ => None,
+        },
+    };
+
+    if let Some(message) = failure {
+        eprintln!("KANJO RUN asset loading error: {message}");
+        for mut status in &mut statuses {
+            status.0 = format!("ASSET LOAD FAILED\\n{message}\\nCheck the assets folder and restart the game.");
+        }
+    }
 }
 
 // Loading screen build trigger.

@@ -1,32 +1,35 @@
-name: Build Windows EXE with Honda
+name: Build KANJO RUN Windows Installer
 
 on:
+  push:
+    branches:
+      - physics-telemetry-validation
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'installer/**'
   workflow_dispatch:
-    inputs:
-      honda_model_url:
-        description: "One-time direct-download URL for honda-civic-ek9.glb"
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 jobs:
-  build-windows:
+  build-installer:
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download verified Honda EK9 model
+      - name: Download and verify Honda EK9 model
         shell: pwsh
-        env:
-          HONDA_MODEL_URL: ${{ inputs.honda_model_url }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path assets | Out-Null
           $model = 'assets/honda-civic-ek9.glb'
-          Invoke-WebRequest -Uri $env:HONDA_MODEL_URL -OutFile $model
+          $url = 'https://www.dropbox.com/scl/fi/xdtisbhqr536rjg9nqcwy/honda-civic-ek9.glb?rlkey=zpr0dvxuk9o0h89hr2a9o6sl4&dl=1'
+          Invoke-WebRequest -Uri $url -OutFile $model
           $bytes = [System.IO.File]::ReadAllBytes($model)
           if ($bytes.Length -lt 1000000) { throw "Honda GLB is unexpectedly small ($($bytes.Length) bytes)." }
           $magic = [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4)
@@ -39,23 +42,45 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build release
+      - name: Run physics tests
+        run: cargo test --release
+
+      - name: Build game
         run: cargo build --release
 
-      - name: Package executable and Honda asset
+      - name: Prepare installer payload
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist/assets | Out-Null
           Copy-Item target/release/kanjo-run.exe dist/kanjo-run.exe
           Copy-Item assets/honda-civic-ek9.glb dist/assets/honda-civic-ek9.glb
-          Compress-Archive -Path dist/* -DestinationPath KANJO-RUN-Honda-Windows.zip -Force
-          Write-Host "Package size: $((Get-Item KANJO-RUN-Honda-Windows.zip).Length) bytes"
+          $iconText = (Get-Content installer/kanjo-run.ico.b64 -Raw).Trim()
+          $iconBytes = [Convert]::FromBase64String($iconText)
+          if ($iconBytes.Length -lt 1000 -or $iconBytes[0] -ne 0 -or $iconBytes[1] -ne 0 -or $iconBytes[2] -ne 1 -or $iconBytes[3] -ne 0) {
+            throw "Custom KANJO RUN icon is not a valid ICO file."
+          }
+          [System.IO.File]::WriteAllBytes("dist/kanjo-run.ico", $iconBytes)
+          if (!(Test-Path dist/kanjo-run.exe)) { throw "Game executable missing" }
+          if (!(Test-Path dist/assets/honda-civic-ek9.glb)) { throw "Honda asset missing" }
+          if (!(Test-Path dist/kanjo-run.ico)) { throw "Shortcut icon missing" }
 
-      - name: Upload Windows build
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Compile setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc installer/KANJO-RUN.iss
+          if (!(Test-Path installer/KANJO-RUN-Setup.exe)) { throw "Installer output missing" }
+
+      - name: Upload single-file installer
         uses: actions/upload-artifact@v4
         with:
-          name: KANJO-RUN-Honda-Windows
-          path: KANJO-RUN-Honda-Windows.zip
+          name: KANJO-RUN-Setup
+          path: installer/KANJO-RUN-Setup.exe
           if-no-files-found: error
           retention-days: 30
